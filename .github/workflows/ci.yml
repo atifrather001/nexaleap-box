@@ -12,8 +12,6 @@ jobs:
     defaults:
       run:
         shell: pwsh
-    env:
-      NEXALEAP_USER_DATA: ${{ runner.temp }}/nexaleap-ci-userdata
     steps:
       - name: Checkout
         uses: actions/checkout@v4

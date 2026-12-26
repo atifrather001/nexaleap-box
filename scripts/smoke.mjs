@@ -1,0 +1,351 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import electronPath from 'electron';
+import { _electron as electron } from 'playwright-core';
+
+/**
+ * End-to-end smoke test for the Windows app.
+ *
+ * It launches the built Electron app, exercises the main screens, and connects
+ * its embedded noVNC client to a tiny RFB server started by this script. The
+ * server uses the standard "None" VNC security type and serves a test pattern;
+ * it is not a real remote desktop.
+ *
+ * Run with: npm run build && npm run smoke
+ */
+
+const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const WIDTH = 800;
+const HEIGHT = 500;
+const CLIENT_CLIPBOARD = 'NexaLeap smoke: clipboard from Windows';
+const REMOTE_CLIPBOARD = 'NexaLeap smoke: clipboard from the remote Mac';
+
+if (!existsSync(path.join(projectRoot, 'out', 'main', 'index.js'))) {
+  console.error('Build output is missing. Run "npm run build" before "npm run smoke".');
+  process.exit(1);
+}
+
+function u32(value) {
+  const buffer = Buffer.alloc(4);
+  buffer.writeUInt32BE(value, 0);
+  return buffer;
+}
+
+function createFramebuffer() {
+  const frame = Buffer.alloc(WIDTH * HEIGHT * 4);
+  for (let y = 0; y < HEIGHT; y += 1) {
+    for (let x = 0; x < WIDTH; x += 1) {
+      const offset = (y * WIDTH + x) * 4;
+      const inCard = x > 140 && x < 660 && y > 120 && y < 380;
+      frame[offset] = inCard ? 235 : 18 + Math.floor((x / WIDTH) * 55);
+      frame[offset + 1] = inCard ? 243 : 38 + Math.floor((y / HEIGHT) * 70);
+      frame[offset + 2] = inCard ? 255 : 92 + Math.floor(((x + y) / (WIDTH + HEIGHT)) * 90);
+      frame[offset + 3] = 0;
+    }
+  }
+  return frame;
+}
+
+function startRfbTestServer() {
+  const frame = createFramebuffer();
+
+  return new Promise((resolve, reject) => {
+    const state = {
+      clientClipboard: null,
+      updatesSent: 0,
+      connections: 0
+    };
+
+    const sockets = new Set();
+    const server = net.createServer((socket) => {
+      sockets.add(socket);
+      socket.on('close', () => sockets.delete(socket));
+      state.connections += 1;
+      let phase = 'version';
+      let buffer = Buffer.alloc(0);
+      let clipboardTimer = null;
+
+      const consume = () => {
+        for (;;) {
+          if (phase === 'version') {
+            if (buffer.length < 12) return;
+            buffer = buffer.subarray(12);
+            socket.write(Buffer.from([1, 1]));
+            phase = 'security';
+          } else if (phase === 'security') {
+            if (buffer.length < 1) return;
+            const type = buffer[0];
+            buffer = buffer.subarray(1);
+            if (type !== 1) {
+              socket.destroy();
+              return;
+            }
+            socket.write(Buffer.alloc(4));
+            phase = 'client-init';
+          } else if (phase === 'client-init') {
+            if (buffer.length < 1) return;
+            buffer = buffer.subarray(1);
+            const pixelFormat = Buffer.alloc(16);
+            pixelFormat[0] = 32;
+            pixelFormat[1] = 24;
+            pixelFormat[3] = 1;
+            pixelFormat.writeUInt16BE(255, 4);
+            pixelFormat.writeUInt16BE(255, 6);
+            pixelFormat.writeUInt16BE(255, 8);
+            pixelFormat[10] = 0;
+            pixelFormat[11] = 8;
+            pixelFormat[12] = 16;
+            const name = Buffer.from('NexaLeap Test Mac', 'utf8');
+            const dimensions = Buffer.alloc(4);
+            dimensions.writeUInt16BE(WIDTH, 0);
+            dimensions.writeUInt16BE(HEIGHT, 2);
+            socket.write(Buffer.concat([dimensions, pixelFormat, u32(name.length), name]));
+            phase = 'normal';
+
+            clipboardTimer = setTimeout(() => {
+              if (!socket.destroyed) {
+                const text = Buffer.from(REMOTE_CLIPBOARD, 'utf8');
+                socket.write(Buffer.concat([Buffer.from([3, 0, 0, 0]), u32(text.length), text]));
+              }
+            }, 700);
+          } else {
+            if (buffer.length < 1) return;
+            const messageType = buffer[0];
+            if (messageType === 0) {
+              if (buffer.length < 20) return;
+              buffer = buffer.subarray(20);
+            } else if (messageType === 2) {
+              if (buffer.length < 4) return;
+              const length = 4 + 4 * buffer.readUInt16BE(2);
+              if (buffer.length < length) return;
+              buffer = buffer.subarray(length);
+            } else if (messageType === 3) {
+              if (buffer.length < 10) return;
+              buffer = buffer.subarray(10);
+              if (state.updatesSent === 0) {
+                state.updatesSent += 1;
+                const header = Buffer.alloc(16);
+                header[0] = 0;
+                header[1] = 0;
+                header.writeUInt16BE(1, 2);
+                header.writeUInt16BE(0, 4);
+                header.writeUInt16BE(0, 6);
+                header.writeUInt16BE(WIDTH, 8);
+                header.writeUInt16BE(HEIGHT, 10);
+                header.writeInt32BE(0, 12);
+                socket.write(Buffer.concat([header, frame]));
+              }
+            } else if (messageType === 4) {
+              if (buffer.length < 8) return;
+              buffer = buffer.subarray(8);
+            } else if (messageType === 5) {
+              if (buffer.length < 6) return;
+              buffer = buffer.subarray(6);
+            } else if (messageType === 6) {
+              if (buffer.length < 8) return;
+              const length = buffer.readUInt32BE(4);
+              if (buffer.length < 8 + length) return;
+              state.clientClipboard = buffer.subarray(8, 8 + length).toString('utf8');
+              buffer = buffer.subarray(8 + length);
+            } else if (messageType === 251) {
+              if (buffer.length < 8) return;
+              const length = 8 + buffer[6] * 16;
+              if (buffer.length < length) return;
+              buffer = buffer.subarray(length);
+            } else {
+              socket.destroy();
+              return;
+            }
+          }
+        }
+      };
+
+      // RFB 3.8: the server sends its protocol version first.
+      socket.write(Buffer.from('RFB 003.008\n'));
+      socket.on('data', (chunk) => {
+        buffer = Buffer.concat([buffer, chunk]);
+        consume();
+      });
+      socket.on('close', () => {
+        if (clipboardTimer) clearTimeout(clipboardTimer);
+      });
+      socket.on('error', () => undefined);
+    });
+
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      resolve({
+        port: server.address().port,
+        state,
+        close: () => {
+          for (const socket of sockets) socket.destroy();
+          server.close();
+        }
+      });
+    });
+  });
+}
+
+function sleep(milliseconds) {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+async function waitForValue(read, predicate, timeoutMs, description) {
+  const deadline = Date.now() + timeoutMs;
+  let lastValue;
+  while (Date.now() < deadline) {
+    lastValue = await read();
+    if (predicate(lastValue)) return lastValue;
+    await sleep(120);
+  }
+  throw new Error(`Timed out waiting for ${description}. Last value: ${JSON.stringify(lastValue)}`);
+}
+
+async function main() {
+  const resultsDirectory = path.join(projectRoot, 'test-results');
+  mkdirSync(resultsDirectory, { recursive: true });
+  const userData = mkdtempSync(path.join(resultsDirectory, 'smoke-userdata-'));
+  const rfb = await startRfbTestServer();
+  const env = { ...process.env, NEXALEAP_USER_DATA: userData };
+  delete env.ELECTRON_RUN_AS_NODE;
+
+  let app = null;
+  let page = null;
+  const consoleErrors = [];
+
+  try {
+    app = await electron.launch({
+      executablePath: electronPath,
+      args: ['--no-sandbox', '.'],
+      cwd: projectRoot,
+      env,
+      timeout: 60_000
+    });
+    page = await app.firstWindow();
+    page.on('console', (message) => {
+      if (message.type() === 'error') consoleErrors.push(message.text());
+    });
+    page.on('pageerror', (error) => consoleErrors.push(error.message));
+    await page.waitForLoadState('domcontentloaded');
+    await page.waitForTimeout(900);
+
+    await page.locator('.home').waitFor();
+    assert.match(await page.locator('.hero').innerText(), /Your Mac/);
+    const gearBox = await page.locator('.gear-button').boundingBox();
+    assert.ok(gearBox && gearBox.x < 100, 'The Settings gear should sit at the top left of the app.');
+    console.log('✓ Home screen renders with the Settings gear at the top left');
+
+    await page.getByRole('button', { name: 'About NexaLeap Box', exact: true }).click();
+    await page.locator('.about-modal').waitFor();
+    const aboutText = await page.locator('.about-modal').innerText();
+    assert.match(aboutText, /NexaLeap Box/);
+    assert.match(aboutText, /An App by NexaSecure Cloud and AI/);
+    assert.match(aboutText, /Version 0\.1\.0/);
+    assert.match(aboutText, /noVNC 1\.7\.0/);
+    await page.screenshot({ path: path.join(projectRoot, 'test-results', 'smoke-about.png') });
+    await page.keyboard.press('Escape');
+    await page.locator('.about-modal').waitFor({ state: 'detached' });
+    console.log('✓ About screen matches the NexaSecure about layout');
+
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.locator('.settings-page').waitFor();
+    await page.getByRole('button', { name: /Rose Quartz/ }).click();
+    await page.waitForFunction(() => document.documentElement.dataset.theme === 'rose-quartz', null, {
+      timeout: 5000
+    });
+    const savedTheme = await page.evaluate(async () => {
+      const result = await window.nexaleap.getBootstrap();
+      return result.ok ? result.data.state.settings.theme : null;
+    });
+    assert.equal(savedTheme, 'rose-quartz');
+    console.log('✓ Colour theme switch applies instantly and persists');
+
+    await page.getByRole('button', { name: 'Back to computers', exact: true }).click();
+    await page.locator('.home').waitFor();
+
+    await page.getByRole('button', { name: 'Add computer', exact: true }).click();
+    await page.locator('.modal').waitFor();
+    await page.getByLabel('Name', { exact: true }).fill('Smoke Test Mac');
+    await page.getByLabel('Hostname or IP address').fill('127.0.0.1');
+    await page.getByLabel('Port', { exact: true }).fill(String(rfb.port));
+    await page.getByRole('button', { name: 'Save computer', exact: true }).click();
+    await page.locator('.computer-card').waitFor();
+    console.log('✓ Computer profile can be added through the form');
+
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await page.locator('.session-status.status-connected').waitFor({ timeout: 15_000 });
+    assert.equal(await page.locator('.session-overlay').count(), 0);
+    assert.ok((await page.locator('.session-screen canvas').count()) === 1);
+    assert.equal(rfb.state.updatesSent, 1);
+    console.log('✓ Embedded noVNC client connects to the RFB test server');
+
+    await page.evaluate(async (text) => {
+      const result = await window.nexaleap.copyText(text);
+      if (!result.ok) throw new Error(result.error.message);
+    }, CLIENT_CLIPBOARD);
+    await page.getByRole('button', { name: 'Send clipboard', exact: true }).click();
+    await waitForValue(
+      () => rfb.state.clientClipboard,
+      (value) => value === CLIENT_CLIPBOARD,
+      6000,
+      'the RFB test server to receive the Windows clipboard'
+    );
+    await waitForValue(
+      () =>
+        page.evaluate(async () => {
+          const result = await window.nexaleap.readText();
+          return result.ok ? result.data.text : '';
+        }),
+      (value) => value === REMOTE_CLIPBOARD,
+      8000,
+      'the Windows clipboard to receive text from the remote computer'
+    );
+    console.log('✓ Clipboard works in both directions through the VNC toolbar');
+
+    await page.screenshot({ path: path.join(projectRoot, 'test-results', 'smoke-connected.png') });
+    await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
+    await page.locator('.home').waitFor();
+
+    const finalState = await page.evaluate(async () => {
+      const result = await window.nexaleap.getBootstrap();
+      return result.ok
+        ? {
+            profiles: result.data.state.profiles.map((profile) => ({
+              name: profile.name,
+              lastConnectedAt: profile.lastConnectedAt
+            }))
+          }
+        : null;
+    });
+    assert.equal(finalState?.profiles.length, 1);
+    assert.ok(finalState?.profiles[0].lastConnectedAt, 'Connecting should update the last-connected timestamp.');
+    console.log('✓ Disconnect returns home and records the last-connected time');
+
+    assert.deepEqual(consoleErrors, [], 'The renderer should not report console errors.');
+    console.log('\nSmoke test passed.');
+  } catch (error) {
+    if (page) {
+      try {
+        mkdirSync(path.join(projectRoot, 'test-results'), { recursive: true });
+        await page.screenshot({ path: path.join(projectRoot, 'test-results', 'smoke-failure.png') });
+      } catch {
+        // Best effort only.
+      }
+      console.error('Page text at failure:\n', (await page.locator('body').innerText().catch(() => '')).slice(0, 2000));
+    }
+    if (consoleErrors.length > 0) console.error('Renderer errors:\n', consoleErrors.join('\n'));
+    throw error;
+  } finally {
+    if (app) await app.close().catch(() => undefined);
+    rfb.close();
+    rmSync(userData, { recursive: true, force: true });
+  }
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

@@ -24,7 +24,7 @@ win:
     - target: zip
       arch:
         - x64
-  artifactName: NexaLeap-Box-${version}-${arch}-${target}.${ext}
+  artifactName: NexaLeap-Box-${version}-${arch}.${ext}
 nsis:
   oneClick: false
   perMachine: false

@@ -17,3 +17,6 @@ Thumbs.db
 .npm-cache/
 .electron-cache/
 .electron-builder-cache/
+
+# Temporary local debug/smoke scripts
+scripts/_*.mjs

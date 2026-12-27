@@ -8,7 +8,7 @@ const TILE = 64;
 const INFLATE_CHUNK = 256 * 1024;
 const OPAQUE = 0xff000000;
 
-interface NoVncInflator {
+export interface NoVncInflator {
   strm: { next_out: number; output: Uint8Array; msg: string };
   setInput(data: Uint8Array): void;
   inflate(expected: number): Uint8Array;
@@ -32,7 +32,11 @@ export class FastZrleDecoder {
   private strip = new Uint32Array(0);
   private readonly palette = new Uint32Array(128);
 
-  constructor(private readonly inflator: NoVncInflator) {}
+  /** `colours` maps 16-bit pixels to RGBA; without it, pixels are 24-bit. */
+  constructor(
+    private readonly inflator: NoVncInflator,
+    private readonly colours: Uint32Array | null = null
+  ) {}
 
   decodeRect(x: number, y: number, width: number, height: number, sock: ReceiveQueue, display: BlitTarget): boolean {
     if (this.length === 0) {
@@ -89,8 +93,12 @@ export class FastZrleDecoder {
   }
 
   private pixel(): number {
-    this.need(3);
+    this.need(this.colours ? 2 : 3);
     const { data, pos } = this;
+    if (this.colours) {
+      this.pos = pos + 2;
+      return this.colours[data[pos] | (data[pos + 1] << 8)];
+    }
     this.pos = pos + 3;
     return (data[pos] | (data[pos + 1] << 8) | (data[pos + 2] << 16) | OPAQUE) >>> 0;
   }
@@ -110,17 +118,20 @@ export class FastZrleDecoder {
   }
 
   private decodeTile(left: number, width: number, height: number, stride: number): void {
-    const { strip, palette } = this;
+    const { strip, palette, colours } = this;
     const type = this.byte();
 
     if (type === 0) {
-      this.need(width * height * 3);
+      const size = colours ? 2 : 3;
+      this.need(width * height * size);
       const { data } = this;
       let { pos } = this;
       for (let row = 0; row < height; row += 1) {
         let at = row * stride + left;
-        for (let column = 0; column < width; column += 1, pos += 3) {
-          strip[at++] = data[pos] | (data[pos + 1] << 8) | (data[pos + 2] << 16) | OPAQUE;
+        for (let column = 0; column < width; column += 1, pos += size) {
+          strip[at++] = colours
+            ? colours[data[pos] | (data[pos + 1] << 8)]
+            : data[pos] | (data[pos + 1] << 8) | (data[pos + 2] << 16) | OPAQUE;
         }
       }
       this.pos = pos;
@@ -189,11 +200,18 @@ export class FastZrleDecoder {
   }
 }
 
+/** The zlib state inside noVNC's own ZRLE decoder, or null if noVNC's internals changed. */
+export function zrleInflator(rfb: object): NoVncInflator | null {
+  const decoders = (rfb as { _decoders?: Record<number, unknown> })._decoders;
+  const inflator = (decoders?.[ZRLE_ENCODING] as { _inflator?: NoVncInflator } | undefined)?._inflator;
+  return inflator?.strm && typeof inflator.inflate === 'function' ? inflator : null;
+}
+
 /** Replace noVNC's ZRLE decoder. Must run before any data arrives; does nothing if noVNC's internals change. */
 export function installFastZrle(rfb: object): boolean {
   const decoders = (rfb as { _decoders?: Record<number, unknown> })._decoders;
-  const inflator = (decoders?.[ZRLE_ENCODING] as { _inflator?: NoVncInflator } | undefined)?._inflator;
-  if (!decoders || !inflator?.strm || typeof inflator.inflate !== 'function') return false;
+  const inflator = zrleInflator(rfb);
+  if (!decoders || !inflator) return false;
   decoders[ZRLE_ENCODING] = new FastZrleDecoder(inflator);
   return true;
 }

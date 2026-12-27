@@ -9,9 +9,10 @@ export interface SessionStatsPanelProps {
   statsRef: RefObject<SessionStats | null>;
   host: string;
   port: number;
+  fewerColours: boolean;
 }
 
-export function SessionStatsPanel({ statsRef, host, port }: SessionStatsPanelProps): React.JSX.Element {
+export function SessionStatsPanel({ statsRef, host, port, fewerColours }: SessionStatsPanelProps): React.JSX.Element {
   const [sample, setSample] = useState<SessionStatsSample | null>(null);
   const [encodings, setEncodings] = useState('');
   const [drawTime, setDrawTime] = useState('…');
@@ -62,6 +63,8 @@ export function SessionStatsPanel({ statsRef, host, port }: SessionStatsPanelPro
       <dd>{sample ? `${sample.megabitsPerSecond.toFixed(1)} Mbps` : '…'}</dd>
       <dt>Remote screen</dt>
       <dd>{sample?.width ? `${sample.width} × ${sample.height}` : '…'}</dd>
+      <dt>Colours</dt>
+      <dd>{fewerColours ? 'Fewer (faster)' : 'Full'}</dd>
       <dt>Picture format</dt>
       <dd>{encodings || '…'}</dd>
     </dl>

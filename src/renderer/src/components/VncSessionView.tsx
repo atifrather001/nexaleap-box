@@ -17,6 +17,7 @@ import {
 import type { AppSettings, ComputerProfile, StateSnapshot, VncQuality } from '@shared/types';
 import { call, messageFrom } from '../lib/api';
 import { shortAddress } from '../lib/format';
+import { requestFewerColours, usesFewerColours } from '../lib/fewerColours';
 import { showFallbackCursor } from '../lib/fallbackCursor';
 import { installFastZrle } from '../lib/fastZrle';
 import { SessionStats } from '../lib/sessionStats';
@@ -172,7 +173,7 @@ export function VncSessionView({
           credentials: rfbCredentials
         });
         rfbRef.current = rfb;
-        installFastZrle(rfb);
+        if (!usesFewerColours(currentProfile) || !requestFewerColours(rfb)) installFastZrle(rfb);
         statsRef.current = new SessionStats(rfb, channel);
         rfb.background = '#04070d';
         rfb.viewOnly = currentProfile.vnc.viewOnly;
@@ -488,7 +489,7 @@ export function VncSessionView({
         <div className="session-screen" ref={screenRef} aria-label={`Remote screen of ${profile.name}`} />
 
         {status === 'connected' && showStats ? (
-          <SessionStatsPanel statsRef={statsRef} host={profile.host} port={profile.port} />
+          <SessionStatsPanel statsRef={statsRef} host={profile.host} port={profile.port} fewerColours={usesFewerColours(profile)} />
         ) : null}
 
         {status !== 'connected' ? (

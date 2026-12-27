@@ -459,7 +459,7 @@ export function ProfileDialog({
                     </option>
                   ))}
                 </select>
-                <div className="hint">Auto adapts the VNC picture quality. Choose Fastest on a slow link.</div>
+                <div className="hint">Choose Fastest on a slow link or for video. On a Mac it uses fewer colours to send less data.</div>
               </div>
               <div className="field">
                 <span className="field-label">Defaults</span>

@@ -1,6 +1,7 @@
 import zlib from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { FastZrleDecoder } from '../src/renderer/src/lib/fastZrle';
+import { RGB565_TO_RGBA } from '../src/renderer/src/lib/fewerColours';
 
 const core = new URL('../node_modules/@novnc/novnc/core/', import.meta.url).href;
 const { default: Inflate } = await import(/* @vite-ignore */ `${core}inflator.js`);
@@ -13,7 +14,14 @@ function random(limit: number): number {
   seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
   return (seed >> 8) % limit;
 }
-const pixel = (): number[] => [random(256), random(256), random(256)];
+let sixteenBit: 'off' | 'wire' | 'expanded' = 'off';
+function pixel(): number[] {
+  if (sixteenBit === 'off') return [random(256), random(256), random(256)];
+  const value = random(65536);
+  if (sixteenBit === 'wire') return [value & 255, value >> 8];
+  const rgba = RGB565_TO_RGBA[value];
+  return [rgba & 255, (rgba >> 8) & 255, (rgba >> 16) & 255];
+}
 function runLength(length: number): number[] {
   const bytes: number[] = [];
   let rest = length - 1;
@@ -115,6 +123,27 @@ describe('FastZrleDecoder', () => {
       expect(Buffer.compare(actual.pixels, expected.pixels)).toBe(0);
     });
     expect(next).toBeGreaterThan(types.length);
+  });
+
+  it('draws 16-bit updates like the same picture in 24-bit', async () => {
+    const types = [0, 1, 2, 4, 9, 16, 128, 131, 200, 255];
+    const build = (mode: 'wire' | 'expanded'): number[] => {
+      sixteenBit = mode;
+      seed = 99;
+      const bytes: number[] = [];
+      for (let i = 0; i < 25; i += 1) {
+        for (const value of tile(types[i % types.length], i % 5 === 4 ? 44 : 64, i >= 20 ? 44 : 64)) bytes.push(value);
+      }
+      sixteenBit = 'off';
+      return bytes;
+    };
+    const [wire] = await compress([build('wire')]);
+    const [expanded] = await compress([build('expanded')]);
+    const expected = new Screen();
+    const actual = new Screen();
+    new NoVncDecoder().decodeRect(0, 0, SIZE, SIZE, socket(expanded), expected, 24);
+    new FastZrleDecoder(new Inflate(), RGB565_TO_RGBA).decodeRect(0, 0, SIZE, SIZE, socket(wire), actual);
+    expect(Buffer.compare(actual.pixels, expected.pixels)).toBe(0);
   });
 
   it('unpacks updates larger than one chunk', async () => {

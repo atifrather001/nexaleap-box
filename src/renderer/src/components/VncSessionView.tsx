@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import RFB, { type RfbCredentials } from '@novnc/novnc';
 import {
+  Activity,
   ArrowLeft,
   ClipboardPaste,
   Expand,
@@ -16,9 +17,12 @@ import {
 import type { AppSettings, ComputerProfile, StateSnapshot, VncQuality } from '@shared/types';
 import { call, messageFrom } from '../lib/api';
 import { shortAddress } from '../lib/format';
+import { showFallbackCursor } from '../lib/fallbackCursor';
+import { SessionStats } from '../lib/sessionStats';
 import type { ToastTone } from '../ui';
 import { Logo } from './Logo';
 import { Modal } from './Modal';
+import { SessionStatsPanel } from './SessionStatsPanel';
 import { VncCredentialsDialog, type VncCredentialValues } from './VncCredentialsDialog';
 
 type ConnectionStatus = 'connecting' | 'connected' | 'disconnected' | 'failed';
@@ -91,9 +95,11 @@ export function VncSessionView({
   const [fitToWindow, setFitToWindow] = useState(settings.fitRemoteToWindow);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [sendingClipboard, setSendingClipboard] = useState(false);
+  const [showStats, setShowStats] = useState(false);
 
   const screenRef = useRef<HTMLDivElement>(null);
   const rfbRef = useRef<RFB | null>(null);
+  const statsRef = useRef<SessionStats | null>(null);
   const bridgeIdRef = useRef<string | null>(null);
   const generationRef = useRef(0);
   const fitRef = useRef(settings.fitRemoteToWindow);
@@ -158,15 +164,19 @@ export function VncSessionView({
         if (descriptor.username) rfbCredentials.username = descriptor.username;
         if (descriptor.password) rfbCredentials.password = descriptor.password;
 
-        const rfb = new RFB(target, descriptor.wsUrl, {
+        // noVNC accepts an open channel, which lets the stats count received bytes.
+        const channel = new WebSocket(descriptor.wsUrl);
+        const rfb = new RFB(target, channel, {
           shared: currentProfile.vnc.shared,
           credentials: rfbCredentials
         });
         rfbRef.current = rfb;
+        statsRef.current = new SessionStats(rfb, channel);
         rfb.background = '#04070d';
         rfb.viewOnly = currentProfile.vnc.viewOnly;
         rfb.resizeSession = false;
         rfb.focusOnClick = true;
+        showFallbackCursor(rfb);
         applyQuality(rfb, currentProfile.vnc.quality);
         rfb.scaleViewport = fitRef.current;
         rfb.clipViewport = !fitRef.current;
@@ -430,6 +440,16 @@ export function VncSessionView({
         </button>
         <button
           type="button"
+          className={`icon-button session-tool-button ${showStats ? 'is-active' : ''}`}
+          aria-label={showStats ? 'Hide connection stats' : 'Show connection stats'}
+          aria-pressed={showStats}
+          title="Connection stats"
+          onClick={() => setShowStats((shown) => !shown)}
+        >
+          <Activity size={18} />
+        </button>
+        <button
+          type="button"
           className={`icon-button session-tool-button ${fitToWindow ? 'is-active' : ''}`}
           aria-label={fitToWindow ? 'Switch to actual size' : 'Fit remote screen to window'}
           aria-pressed={fitToWindow}
@@ -464,6 +484,10 @@ export function VncSessionView({
 
       <div className="session-stage">
         <div className="session-screen" ref={screenRef} aria-label={`Remote screen of ${profile.name}`} />
+
+        {status === 'connected' && showStats ? (
+          <SessionStatsPanel statsRef={statsRef} host={profile.host} port={profile.port} />
+        ) : null}
 
         {status !== 'connected' ? (
           <div className="session-overlay">

@@ -55,6 +55,7 @@ function startRfbTestServer() {
   return new Promise((resolve, reject) => {
     const state = {
       clientClipboard: null,
+      clicks: 0,
       updatesSent: 0,
       connections: 0
     };
@@ -143,6 +144,7 @@ function startRfbTestServer() {
               buffer = buffer.subarray(8);
             } else if (messageType === 5) {
               if (buffer.length < 6) return;
+              if (buffer[1] === 1) state.clicks += 1;
               buffer = buffer.subarray(6);
             } else if (messageType === 6) {
               if (buffer.length < 8) return;
@@ -282,6 +284,21 @@ async function main() {
     assert.equal(rfb.state.updatesSent, 1);
     console.log('✓ Embedded noVNC client connects to the RFB test server');
 
+    // This server never describes a pointer, so the app must supply a visible one.
+    // noVNC uses a CSS cursor, or a canvas that follows the mouse on PCs with a touchscreen.
+    await page.locator('.session-screen canvas').hover();
+    const pointerVisible = await page.evaluate(() => {
+      if (document.querySelector('.session-screen canvas').style.cursor.startsWith('url(')) return true;
+      const drawn = document.querySelector('body > canvas');
+      return Boolean(drawn && drawn.width > 0 && getComputedStyle(drawn).visibility === 'visible');
+    });
+    assert.ok(pointerVisible, 'A pointer should be visible over the remote screen.');
+    console.log('✓ A pointer is visible when the remote computer sends none');
+
+    await page.locator('.session-screen canvas').click();
+    await waitForValue(() => rfb.state.clicks, (value) => value > 0, 3000, 'the RFB test server to receive a mouse click');
+    console.log('✓ Mouse clicks reach the remote computer');
+
     await page.evaluate(async (text) => {
       const result = await window.nexaleap.copyText(text);
       if (!result.ok) throw new Error(result.error.message);
@@ -304,6 +321,18 @@ async function main() {
       'the Windows clipboard to receive text from the remote computer'
     );
     console.log('✓ Clipboard works in both directions through the VNC toolbar');
+
+    await page.getByRole('button', { name: 'Show connection stats', exact: true }).click();
+    const statsPanel = page.locator('.session-stats');
+    await waitForValue(
+      () => statsPanel.innerText(),
+      (value) => value.includes(`${WIDTH} × ${HEIGHT}`) && /\d+ ms/.test(value) && /\d+ per second/.test(value),
+      8000,
+      'the connection stats to show the screen size, delay and update rate'
+    );
+    await page.screenshot({ path: path.join(projectRoot, 'test-results', 'smoke-stats.png') });
+    await page.getByRole('button', { name: 'Hide connection stats', exact: true }).click();
+    console.log('✓ Connection stats show the delay, update rate and screen size');
 
     await page.screenshot({ path: path.join(projectRoot, 'test-results', 'smoke-connected.png') });
     await page.getByRole('button', { name: 'Disconnect', exact: true }).click();

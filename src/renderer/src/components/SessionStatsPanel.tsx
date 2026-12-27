@@ -1,0 +1,65 @@
+import { useEffect, useState, type RefObject } from 'react';
+import { call } from '../lib/api';
+import type { SessionStats, SessionStatsSample } from '../lib/sessionStats';
+
+const SAMPLE_INTERVAL_MS = 1000;
+const DELAY_INTERVAL_MS = 3000;
+
+export interface SessionStatsPanelProps {
+  statsRef: RefObject<SessionStats | null>;
+  host: string;
+  port: number;
+}
+
+export function SessionStatsPanel({ statsRef, host, port }: SessionStatsPanelProps): React.JSX.Element {
+  const [sample, setSample] = useState<SessionStatsSample | null>(null);
+  const [encodings, setEncodings] = useState('');
+  const [delay, setDelay] = useState<string>('…');
+
+  useEffect(() => {
+    // Discard what built up while the panel was closed.
+    statsRef.current?.sample();
+    const timer = window.setInterval(() => {
+      const next = statsRef.current?.sample();
+      if (!next) return;
+      setSample(next);
+      // Keep the last encodings visible while the remote screen is still.
+      if (next.encodings.length > 0) setEncodings(next.encodings.join(', '));
+    }, SAMPLE_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [statsRef]);
+
+  useEffect(() => {
+    let active = true;
+    let timer: number | undefined;
+    const measure = async (): Promise<void> => {
+      try {
+        const result = await call(window.nexaleap.testConnection({ host, port }));
+        if (active) setDelay(result.reachable ? `${result.latencyMs} ms` : 'No answer');
+      } catch {
+        if (active) setDelay('Unavailable');
+      }
+      if (active) timer = window.setTimeout(() => void measure(), DELAY_INTERVAL_MS);
+    };
+    void measure();
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [host, port]);
+
+  return (
+    <dl className="session-stats" aria-label="Connection stats">
+      <dt>Network delay</dt>
+      <dd>{delay}</dd>
+      <dt>Screen updates</dt>
+      <dd>{!sample ? '…' : sample.framesPerSecond === null ? 'Unavailable' : `${sample.framesPerSecond.toFixed(0)} per second`}</dd>
+      <dt>Data received</dt>
+      <dd>{sample ? `${sample.megabitsPerSecond.toFixed(1)} Mbps` : '…'}</dd>
+      <dt>Remote screen</dt>
+      <dd>{sample?.width ? `${sample.width} × ${sample.height}` : '…'}</dd>
+      <dt>Picture format</dt>
+      <dd>{encodings || '…'}</dd>
+    </dl>
+  );
+}

@@ -55,6 +55,7 @@ function startRfbTestServer() {
   return new Promise((resolve, reject) => {
     const state = {
       clientClipboard: null,
+      clicks: 0,
       updatesSent: 0,
       connections: 0
     };
@@ -143,6 +144,7 @@ function startRfbTestServer() {
               buffer = buffer.subarray(8);
             } else if (messageType === 5) {
               if (buffer.length < 6) return;
+              if (buffer[1] === 1) state.clicks += 1;
               buffer = buffer.subarray(6);
             } else if (messageType === 6) {
               if (buffer.length < 8) return;
@@ -281,6 +283,10 @@ async function main() {
     assert.ok((await page.locator('.session-screen canvas').count()) === 1);
     assert.equal(rfb.state.updatesSent, 1);
     console.log('✓ Embedded noVNC client connects to the RFB test server');
+
+    await page.locator('.session-screen canvas').click();
+    await waitForValue(() => rfb.state.clicks, (value) => value > 0, 3000, 'the RFB test server to receive a mouse click');
+    console.log('✓ Mouse clicks reach the remote computer');
 
     await page.evaluate(async (text) => {
       const result = await window.nexaleap.copyText(text);

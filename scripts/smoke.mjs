@@ -69,6 +69,14 @@ function startRfbTestServer() {
       let buffer = Buffer.alloc(0);
       let clipboardTimer = null;
 
+      const sendFrame = () => {
+        state.updatesSent += 1;
+        const header = Buffer.alloc(16);
+        header.writeUInt16BE(1, 2);
+        header.writeUInt16BE(WIDTH, 8);
+        header.writeUInt16BE(HEIGHT, 10);
+        socket.write(Buffer.concat([header, frame]));
+      };
       const consume = () => {
         for (;;) {
           if (phase === 'version') {
@@ -126,25 +134,17 @@ function startRfbTestServer() {
             } else if (messageType === 3) {
               if (buffer.length < 10) return;
               buffer = buffer.subarray(10);
-              if (state.updatesSent === 0) {
-                state.updatesSent += 1;
-                const header = Buffer.alloc(16);
-                header[0] = 0;
-                header[1] = 0;
-                header.writeUInt16BE(1, 2);
-                header.writeUInt16BE(0, 4);
-                header.writeUInt16BE(0, 6);
-                header.writeUInt16BE(WIDTH, 8);
-                header.writeUInt16BE(HEIGHT, 10);
-                header.writeInt32BE(0, 12);
-                socket.write(Buffer.concat([header, frame]));
-              }
+              if (state.updatesSent === 0) sendFrame();
             } else if (messageType === 4) {
               if (buffer.length < 8) return;
               buffer = buffer.subarray(8);
             } else if (messageType === 5) {
               if (buffer.length < 6) return;
-              if (buffer[1] === 1) state.clicks += 1;
+              if (buffer[1] === 1) {
+                state.clicks += 1;
+                // Redraw after a click, as a real desktop would.
+                sendFrame();
+              }
               buffer = buffer.subarray(6);
             } else if (messageType === 6) {
               if (buffer.length < 8) return;
@@ -324,11 +324,12 @@ async function main() {
 
     await page.getByRole('button', { name: 'Show connection stats', exact: true }).click();
     const statsPanel = page.locator('.session-stats');
+    await page.locator('.session-screen canvas').click();
     await waitForValue(
       () => statsPanel.innerText(),
-      (value) => value.includes(`${WIDTH} × ${HEIGHT}`) && /\d+ ms/.test(value) && /\d+ per second/.test(value),
+      (value) => value.includes(`${WIDTH} × ${HEIGHT}`) && /\d+ ms/.test(value) && /\d+ per second/.test(value) && /\d+\.\d ms each/.test(value),
       8000,
-      'the connection stats to show the screen size, delay and update rate'
+      'the connection stats to show the screen size, delay, update rate and drawing time'
     );
     await page.screenshot({ path: path.join(projectRoot, 'test-results', 'smoke-stats.png') });
     await page.getByRole('button', { name: 'Hide connection stats', exact: true }).click();

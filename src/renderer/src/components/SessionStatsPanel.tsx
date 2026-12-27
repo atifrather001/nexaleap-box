@@ -14,6 +14,7 @@ export interface SessionStatsPanelProps {
 export function SessionStatsPanel({ statsRef, host, port }: SessionStatsPanelProps): React.JSX.Element {
   const [sample, setSample] = useState<SessionStatsSample | null>(null);
   const [encodings, setEncodings] = useState('');
+  const [drawTime, setDrawTime] = useState('…');
   const [delay, setDelay] = useState<string>('…');
 
   useEffect(() => {
@@ -23,7 +24,8 @@ export function SessionStatsPanel({ statsRef, host, port }: SessionStatsPanelPro
       const next = statsRef.current?.sample();
       if (!next) return;
       setSample(next);
-      // Keep the last encodings visible while the remote screen is still.
+      // Keep the last known values visible while the remote screen is still.
+      if (next.drawMilliseconds !== null) setDrawTime(`${next.drawMilliseconds.toFixed(1)} ms each`);
       if (next.encodings.length > 0) setEncodings(next.encodings.join(', '));
     }, SAMPLE_INTERVAL_MS);
     return () => window.clearInterval(timer);
@@ -54,6 +56,8 @@ export function SessionStatsPanel({ statsRef, host, port }: SessionStatsPanelPro
       <dd>{delay}</dd>
       <dt>Screen updates</dt>
       <dd>{!sample ? '…' : sample.framesPerSecond === null ? 'Unavailable' : `${sample.framesPerSecond.toFixed(0)} per second`}</dd>
+      <dt>App drawing time</dt>
+      <dd>{drawTime}</dd>
       <dt>Data received</dt>
       <dd>{sample ? `${sample.megabitsPerSecond.toFixed(1)} Mbps` : '…'}</dd>
       <dt>Remote screen</dt>

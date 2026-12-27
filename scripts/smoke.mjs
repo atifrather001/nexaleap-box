@@ -284,6 +284,17 @@ async function main() {
     assert.equal(rfb.state.updatesSent, 1);
     console.log('✓ Embedded noVNC client connects to the RFB test server');
 
+    // This server never describes a pointer, so the app must supply a visible one.
+    // noVNC uses a CSS cursor, or a canvas that follows the mouse on PCs with a touchscreen.
+    await page.locator('.session-screen canvas').hover();
+    const pointerVisible = await page.evaluate(() => {
+      if (document.querySelector('.session-screen canvas').style.cursor.startsWith('url(')) return true;
+      const drawn = document.querySelector('body > canvas');
+      return Boolean(drawn && drawn.width > 0 && getComputedStyle(drawn).visibility === 'visible');
+    });
+    assert.ok(pointerVisible, 'A pointer should be visible over the remote screen.');
+    console.log('✓ A pointer is visible when the remote computer sends none');
+
     await page.locator('.session-screen canvas').click();
     await waitForValue(() => rfb.state.clicks, (value) => value > 0, 3000, 'the RFB test server to receive a mouse click');
     console.log('✓ Mouse clicks reach the remote computer');

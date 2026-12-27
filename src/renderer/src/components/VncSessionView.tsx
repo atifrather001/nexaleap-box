@@ -17,6 +17,7 @@ import {
 import type { AppSettings, ComputerProfile, StateSnapshot, VncQuality } from '@shared/types';
 import { call, messageFrom } from '../lib/api';
 import { shortAddress } from '../lib/format';
+import { showFallbackCursor } from '../lib/fallbackCursor';
 import { SessionStats } from '../lib/sessionStats';
 import type { ToastTone } from '../ui';
 import { Logo } from './Logo';
@@ -175,6 +176,7 @@ export function VncSessionView({
         rfb.viewOnly = currentProfile.vnc.viewOnly;
         rfb.resizeSession = false;
         rfb.focusOnClick = true;
+        showFallbackCursor(rfb);
         applyQuality(rfb, currentProfile.vnc.quality);
         rfb.scaleViewport = fitRef.current;
         rfb.clipViewport = !fitRef.current;

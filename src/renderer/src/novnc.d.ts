@@ -38,7 +38,16 @@ declare module '@novnc/novnc' {
     publickey?: Uint8Array;
   }
 
+  export interface RfbCursorImage {
+    rgbaPixels: Uint8Array;
+    w: number;
+    h: number;
+    hotx: number;
+    hoty: number;
+  }
+
   export default class RFB extends EventTarget {
+    static cursors?: { none: RfbCursorImage; dot: RfbCursorImage };
     constructor(target: HTMLElement, urlOrChannel: string | WebSocket, options?: RfbOptions);
     background: string;
     clipViewport: boolean;
@@ -48,6 +57,7 @@ declare module '@novnc/novnc' {
     qualityLevel: number;
     resizeSession: boolean;
     scaleViewport: boolean;
+    showDotCursor: boolean;
     viewOnly: boolean;
     readonly capabilities: { power?: boolean; [key: string]: boolean | undefined };
     disconnect(): void;

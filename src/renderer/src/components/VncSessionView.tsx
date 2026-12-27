@@ -17,6 +17,7 @@ import {
 import type { AppSettings, ComputerProfile, StateSnapshot, VncQuality } from '@shared/types';
 import { call, messageFrom } from '../lib/api';
 import { shortAddress } from '../lib/format';
+import { requestFramesEarly } from '../lib/frameRequests';
 import { SessionStats } from '../lib/sessionStats';
 import type { ToastTone } from '../ui';
 import { Logo } from './Logo';
@@ -170,6 +171,7 @@ export function VncSessionView({
           credentials: rfbCredentials
         });
         rfbRef.current = rfb;
+        requestFramesEarly(rfb);
         statsRef.current = new SessionStats(rfb, channel);
         rfb.background = '#04070d';
         rfb.viewOnly = currentProfile.vnc.viewOnly;

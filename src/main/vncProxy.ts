@@ -115,7 +115,8 @@ export class VncProxyManager {
   }
 
   private attach(session: ProxySession, ws: WebSocket): void {
-    const target = net.createConnection({ host: session.host, port: session.port });
+    // Input events and frame requests are tiny; without noDelay they can be held back for a round trip.
+    const target = net.createConnection({ host: session.host, port: session.port, noDelay: true });
     session.target = target;
     const queued: Buffer[] = [];
     let connected = false;

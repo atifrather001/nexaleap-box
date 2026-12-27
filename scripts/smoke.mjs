@@ -305,6 +305,18 @@ async function main() {
     );
     console.log('✓ Clipboard works in both directions through the VNC toolbar');
 
+    await page.getByRole('button', { name: 'Show connection stats', exact: true }).click();
+    const statsPanel = page.locator('.session-stats');
+    await waitForValue(
+      () => statsPanel.innerText(),
+      (value) => value.includes(`${WIDTH} × ${HEIGHT}`) && /\d+ ms/.test(value) && /\d+ per second/.test(value),
+      8000,
+      'the connection stats to show the screen size, delay and update rate'
+    );
+    await page.screenshot({ path: path.join(projectRoot, 'test-results', 'smoke-stats.png') });
+    await page.getByRole('button', { name: 'Hide connection stats', exact: true }).click();
+    console.log('✓ Connection stats show the delay, update rate and screen size');
+
     await page.screenshot({ path: path.join(projectRoot, 'test-results', 'smoke-connected.png') });
     await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
     await page.locator('.home').waitFor();

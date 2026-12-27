@@ -31,13 +31,14 @@ describe('SessionStats', () => {
 
     expect(stats.sample()).toEqual({
       framesPerSecond: 1,
+      drawMilliseconds: 0,
       megabitsPerSecond: 1,
       width: 2560,
       height: 1600,
       encodings: ['ZRLE']
     });
     now = 3000;
-    expect(stats.sample()).toMatchObject({ framesPerSecond: 0, megabitsPerSecond: 0, encodings: [] });
+    expect(stats.sample()).toMatchObject({ framesPerSecond: 0, drawMilliseconds: null, megabitsPerSecond: 0, encodings: [] });
   });
 
   it('reports the frame rate as unavailable when noVNC internals change', () => {

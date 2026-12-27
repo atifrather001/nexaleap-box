@@ -18,6 +18,7 @@ import type { AppSettings, ComputerProfile, StateSnapshot, VncQuality } from '@s
 import { call, messageFrom } from '../lib/api';
 import { shortAddress } from '../lib/format';
 import { showFallbackCursor } from '../lib/fallbackCursor';
+import { installFastZrle } from '../lib/fastZrle';
 import { SessionStats } from '../lib/sessionStats';
 import type { ToastTone } from '../ui';
 import { Logo } from './Logo';
@@ -171,6 +172,7 @@ export function VncSessionView({
           credentials: rfbCredentials
         });
         rfbRef.current = rfb;
+        installFastZrle(rfb);
         statsRef.current = new SessionStats(rfb, channel);
         rfb.background = '#04070d';
         rfb.viewOnly = currentProfile.vnc.viewOnly;

@@ -54,6 +54,8 @@ export function SessionStatsPanel({ statsRef, host, port }: SessionStatsPanelPro
       <dd>{delay}</dd>
       <dt>Screen updates</dt>
       <dd>{!sample ? '…' : sample.framesPerSecond === null ? 'Unavailable' : `${sample.framesPerSecond.toFixed(0)} per second`}</dd>
+      <dt>App drawing time</dt>
+      <dd>{sample && sample.drawMilliseconds !== null ? ` ms each` : '…'}</dd>
       <dt>Data received</dt>
       <dd>{sample ? `${sample.megabitsPerSecond.toFixed(1)} Mbps` : '…'}</dd>
       <dt>Remote screen</dt>

@@ -26,6 +26,8 @@ interface RfbInternals {
 
 export interface SessionStatsSample {
   framesPerSecond: number | null;
+  /** Average time this app spends unpacking and drawing one update. */
+  drawMilliseconds: number | null;
   megabitsPerSecond: number;
   width: number;
   height: number;
@@ -38,6 +40,7 @@ export class SessionStats {
   private readonly framesAvailable: boolean;
   private frames = 0;
   private bytes = 0;
+  private drawTime = 0;
   private encodings = new Set<number>();
   private sampledAt: number;
 
@@ -60,7 +63,9 @@ export class SessionStats {
     this.framesAvailable = typeof update === 'function';
     if (update) {
       internals._framebufferUpdate = () => {
+        const started = this.now();
         const finished = update.call(rfb);
+        this.drawTime += this.now() - started;
         if (finished) this.frames += 1;
         return finished;
       };
@@ -81,6 +86,7 @@ export class SessionStats {
     const seconds = Math.max((now - this.sampledAt) / 1000, 0.001);
     const result: SessionStatsSample = {
       framesPerSecond: this.framesAvailable ? this.frames / seconds : null,
+      drawMilliseconds: this.frames > 0 ? this.drawTime / this.frames : null,
       megabitsPerSecond: (this.bytes * 8) / 1_000_000 / seconds,
       width: this.internals._fbWidth ?? 0,
       height: this.internals._fbHeight ?? 0,
@@ -88,6 +94,7 @@ export class SessionStats {
     };
     this.frames = 0;
     this.bytes = 0;
+    this.drawTime = 0;
     this.encodings.clear();
     this.sampledAt = now;
     return result;

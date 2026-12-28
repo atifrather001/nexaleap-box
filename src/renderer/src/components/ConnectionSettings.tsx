@@ -1,6 +1,7 @@
 import { Cable, Monitor, Laptop, ShieldCheck } from 'lucide-react';
-import type { AppSettings, Protocol, VncQuality } from '@shared/types';
+import type { AppSettings, Protocol, ScrollSpeed, VncQuality } from '@shared/types';
 import { VNC_QUALITIES, VNC_QUALITY_LABELS } from '@shared/profiles';
+import { SCROLL_SPEED_LABELS } from '@shared/settings';
 import { Switch } from './Switch';
 
 export interface ConnectionSettingsProps {
@@ -64,6 +65,24 @@ export function ConnectionSettings({ settings, profileCount, onUpdateSettings }:
           <div>
             <h2>Session behaviour</h2>
             <p>Small choices that make remote sessions feel right on this PC.</p>
+          </div>
+        </div>
+        <div className="settings-two-col">
+          <div className="field">
+            <label htmlFor="mac-scroll-speed">Scrolling speed on Macs</label>
+            <select
+              id="mac-scroll-speed"
+              className="select"
+              value={settings.macScrollSpeed}
+              onChange={(event) => void onUpdateSettings({ macScrollSpeed: event.target.value as ScrollSpeed })}
+            >
+              {Object.entries(SCROLL_SPEED_LABELS).map(([speed, label]) => (
+                <option key={speed} value={speed}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <div className="hint">How far your mouse wheel or touchpad moves a window on the Mac.</div>
           </div>
         </div>
         <div className="toggle-list">

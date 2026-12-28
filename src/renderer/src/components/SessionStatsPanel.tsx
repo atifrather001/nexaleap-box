@@ -1,5 +1,6 @@
 import { useEffect, useState, type RefObject } from 'react';
 import { call } from '../lib/api';
+import type { MacPointer } from '../lib/macPointer';
 import type { SessionStats, SessionStatsSample } from '../lib/sessionStats';
 
 const SAMPLE_INTERVAL_MS = 1000;
@@ -7,6 +8,8 @@ const DELAY_INTERVAL_MS = 3000;
 
 export interface SessionStatsPanelProps {
   statsRef: RefObject<SessionStats | null>;
+  /** Empty unless the remote computer is a Mac. */
+  pointerRef: RefObject<MacPointer | null>;
   host: string;
   port: number;
   fewerColours: boolean;
@@ -14,7 +17,7 @@ export interface SessionStatsPanelProps {
   resolutionReduced: boolean | null;
 }
 
-export function SessionStatsPanel({ statsRef, host, port, fewerColours, resolutionReduced }: SessionStatsPanelProps): React.JSX.Element {
+export function SessionStatsPanel({ statsRef, pointerRef, host, port, fewerColours, resolutionReduced }: SessionStatsPanelProps): React.JSX.Element {
   const [sample, setSample] = useState<SessionStatsSample | null>(null);
   const [encodings, setEncodings] = useState('');
   const [drawTime, setDrawTime] = useState('…');
@@ -73,6 +76,12 @@ export function SessionStatsPanel({ statsRef, host, port, fewerColours, resoluti
       )}
       <dt>Colours</dt>
       <dd>{fewerColours ? 'Fewer (faster)' : 'Full'}</dd>
+      {pointerRef.current ? (
+        <>
+          <dt>Pointer shapes</dt>
+          <dd>{pointerRef.current.summary}</dd>
+        </>
+      ) : null}
       <dt>Picture format</dt>
       <dd>{encodings || '…'}</dd>
     </dl>

@@ -60,12 +60,16 @@ export interface ComputerProfileInput {
   removeSavedPassword?: boolean;
 }
 
+/** How far one turn of the mouse wheel scrolls on a Mac. */
+export type ScrollSpeed = 'slow' | 'normal' | 'fast';
+
 export interface AppSettings {
   theme: string;
   defaultProtocol: Protocol;
   defaultVncQuality: VncQuality;
   fitRemoteToWindow: boolean;
   clipboardSync: boolean;
+  macScrollSpeed: ScrollSpeed;
   confirmBeforeDelete: boolean;
   googleClientId: string;
   microsoftClientId: string;

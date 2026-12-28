@@ -18,6 +18,7 @@ describe('settings', () => {
       defaultVncQuality: 'ultra',
       fitRemoteToWindow: 'yes',
       clipboardSync: false,
+      macScrollSpeed: 'toString',
       googleClientId: 'short',
       microsoftClientId: '12345678-1234-1234-1234-1234567890ab',
       microsoftTenant: 'not a tenant',
@@ -28,6 +29,7 @@ describe('settings', () => {
     expect(normalized.defaultVncQuality).toBe('auto');
     expect(normalized.fitRemoteToWindow).toBe(true);
     expect(normalized.clipboardSync).toBe(false);
+    expect(normalized.macScrollSpeed).toBe('normal');
     expect(normalized.googleClientId).toBe('');
     expect(normalized.microsoftClientId).toBe('12345678-1234-1234-1234-1234567890ab');
     expect(normalized.microsoftTenant).toBe('common');

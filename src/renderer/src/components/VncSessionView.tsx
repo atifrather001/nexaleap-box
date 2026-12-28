@@ -22,6 +22,7 @@ import { showFallbackCursor } from '../lib/fallbackCursor';
 import { installFastZrle } from '../lib/fastZrle';
 import { MacPointer } from '../lib/macPointer';
 import { installMacScroll } from '../lib/macScroll';
+import { installPointerSize } from '../lib/pointerSize';
 import { ReducedResolution, resolutionScale } from '../lib/reducedResolution';
 import { SessionStats } from '../lib/sessionStats';
 import type { ToastTone } from '../ui';
@@ -182,6 +183,7 @@ export function VncSessionView({
           credentials: rfbCredentials
         });
         rfbRef.current = rfb;
+        if (currentProfile.os === 'macos') installPointerSize(rfb, () => settingsRef.current.macPointerSize);
         pointerRef.current = MacPointer.install(rfb, currentProfile);
         if (!usesFewerColours(currentProfile) || !requestFewerColours(rfb)) installFastZrle(rfb);
         const scale = fullResolution ? 1 : resolutionScale(currentProfile);

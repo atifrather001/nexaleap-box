@@ -1,11 +1,18 @@
 import { DEFAULT_THEME_ID, getTheme } from './themes';
-import type { AppSettings, Protocol, ScrollSpeed, VncQuality } from './types';
+import type { AppSettings, PointerSize, Protocol, ScrollSpeed, VncQuality } from './types';
 import { VNC_QUALITIES } from './profiles';
 
 export const OAUTH_CLIENT_ID_PATTERN = /^[A-Za-z0-9._~-]{8,256}$/;
 export const MICROSOFT_TENANT_PATTERN = /^(common|organizations|consumers|[A-Za-z0-9][A-Za-z0-9.-]{1,252})$/i;
 
 export const SCROLL_SPEED_LABELS: Record<ScrollSpeed, string> = { slow: 'Slow', normal: 'Normal', fast: 'Fast' };
+
+export const POINTER_SIZE_LABELS: Record<PointerSize, string> = {
+  small: 'Small',
+  medium: 'Medium',
+  large: 'Large',
+  huge: 'Extra large'
+};
 
 export function defaultSettings(): AppSettings {
   return {
@@ -15,6 +22,7 @@ export function defaultSettings(): AppSettings {
     fitRemoteToWindow: true,
     clipboardSync: true,
     macScrollSpeed: 'normal',
+    macPointerSize: 'large',
     confirmBeforeDelete: true,
     googleClientId: '',
     microsoftClientId: '',
@@ -66,6 +74,10 @@ export function normalizeSettings(raw: unknown): AppSettings {
       typeof raw.macScrollSpeed === 'string' && Object.hasOwn(SCROLL_SPEED_LABELS, raw.macScrollSpeed)
         ? (raw.macScrollSpeed as ScrollSpeed)
         : defaults.macScrollSpeed,
+    macPointerSize:
+      typeof raw.macPointerSize === 'string' && Object.hasOwn(POINTER_SIZE_LABELS, raw.macPointerSize)
+        ? (raw.macPointerSize as PointerSize)
+        : defaults.macPointerSize,
     confirmBeforeDelete:
       typeof raw.confirmBeforeDelete === 'boolean' ? raw.confirmBeforeDelete : defaults.confirmBeforeDelete,
     googleClientId: OAUTH_CLIENT_ID_PATTERN.test(googleClientId) ? googleClientId : '',

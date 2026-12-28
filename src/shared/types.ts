@@ -63,6 +63,9 @@ export interface ComputerProfileInput {
 /** How far one turn of the mouse wheel scrolls on a Mac. */
 export type ScrollSpeed = 'slow' | 'normal' | 'fast';
 
+/** How large a Mac's pointer is drawn. Small is the size the Mac sends. */
+export type PointerSize = 'small' | 'medium' | 'large' | 'huge';
+
 export interface AppSettings {
   theme: string;
   defaultProtocol: Protocol;
@@ -70,6 +73,7 @@ export interface AppSettings {
   fitRemoteToWindow: boolean;
   clipboardSync: boolean;
   macScrollSpeed: ScrollSpeed;
+  macPointerSize: PointerSize;
   confirmBeforeDelete: boolean;
   googleClientId: string;
   microsoftClientId: string;

@@ -347,6 +347,9 @@ async function main() {
     assert.equal(savedTheme, 'rose-quartz');
     console.log('✓ Colour theme switch applies instantly and persists');
 
+    await page.getByRole('button', { name: /Connection/ }).first().click();
+    await page.getByLabel('Pointer size on Macs').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(projectRoot, 'test-results', 'smoke-connection.png') });
     await page.getByRole('button', { name: 'Back to computers', exact: true }).click();
     await page.locator('.home').waitFor();
 
@@ -387,11 +390,11 @@ async function main() {
       () =>
         page.evaluate(() => {
           const { cursor } = document.querySelector('.session-screen canvas').style;
-          return cursor.startsWith('url(') ? cursor.endsWith(' 9 9, default') || cursor.endsWith(')9 9, default') : document.querySelector('body > canvas')?.width === 18;
+          return cursor.startsWith('url(') ? /\D18 18, default$/.test(cursor) : document.querySelector('body > canvas')?.width === 36;
         }),
       Boolean,
       3000,
-      'the pointer to take the shape the Mac sent'
+      'the pointer to take the shape the Mac sent, at twice the size'
     );
     console.log('✓ The pointer takes the shape the Mac sends');
 

@@ -40,6 +40,7 @@ Edit the computer and set **Resolution in NexaLeap** to High, Medium or Low. The
 | Connection refused | Screen Sharing is off, the Mac is asleep, or a firewall is blocking port 5900. |
 | Credentials rejected | macOS Screen Sharing uses your Mac account unless you enabled a VNC-only password. |
 | Scrolling too slow or too fast | Change **Settings → Connection → Scrolling speed on Macs**. |
+| Pointer too small or too large | Change **Settings → Connection → Pointer size on Macs**. |
 | Black or slow screen | Try **Picture quality → Fastest** and connect over Tailscale or a VPN. |
 
 ## Security

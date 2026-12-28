@@ -1,9 +1,10 @@
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { app, BrowserWindow, Menu, session, shell } from 'electron';
+import { app, BrowserWindow, Menu, net, session, shell } from 'electron';
 import { APP_ID, APP_NAME, type OAuthEvent } from '@shared/types';
 import { getTheme } from '@shared/themes';
 import { AppController } from './controller';
+import { AppError } from './errors';
 import { registerIpc } from './ipc';
 import { cleanupOldRdpFiles } from './rdp';
 
@@ -30,6 +31,13 @@ function sendOAuthEvent(event: OAuthEvent): void {
   const target = mainWindow;
   if (!target || target.isDestroyed()) return;
   target.webContents.send('oauth:event', event);
+}
+
+async function runInstaller(file: string): Promise<void> {
+  const problem = await shell.openPath(file);
+  if (problem) throw new AppError('UPDATE_FAILED', 'Windows could not open the installer. Try again, or download it from GitHub.');
+  // Let the window show that the installer is opening before the app closes.
+  setTimeout(() => app.quit(), 1500);
 }
 
 function configurePermissions(): void {
@@ -153,7 +161,15 @@ if (!gotSingleInstanceLock) {
       userDataDirectory: app.getPath('userData'),
       version: app.getVersion(),
       sendOAuthEvent,
-      openExternal: (url) => shell.openExternal(url)
+      openExternal: (url) => shell.openExternal(url),
+      updates: {
+        directory: path.join(app.getPath('temp'), 'nexaleap-box-update'),
+        fetch: (url, init) => net.fetch(url, init),
+        runInstaller,
+        onProgress: (percent) => {
+          if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('updates:progress', percent);
+        }
+      }
     });
     registerIpc(controller);
     setupAppEvents();

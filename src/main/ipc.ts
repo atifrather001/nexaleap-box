@@ -42,4 +42,7 @@ export function registerIpc(controller: AppController): void {
   register('oauth:sign-out', () => controller.signOut());
   register('cloud:backup', () => controller.backupToCloud());
   register('cloud:restore', () => controller.restoreFromCloud());
+  register('updates:check', () => controller.updates.check());
+  register('updates:install', () => controller.updates.install());
+  register('updates:cancel', () => controller.updates.cancel());
 }

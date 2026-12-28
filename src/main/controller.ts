@@ -46,6 +46,7 @@ import { SecretVault } from './vault';
 import { electronEncryption } from './electronCrypto';
 import { OAuthService, type OAuthClientConfig } from './oauth';
 import { CloudService } from './cloud';
+import { UpdateService, type UpdateServiceOptions } from './updates';
 import { VncProxyManager } from './vncProxy';
 import { testTcpConnection } from './network';
 import { launchWindowsRdp } from './rdp';
@@ -69,6 +70,7 @@ export interface ControllerOptions {
   version: string;
   sendOAuthEvent: (event: OAuthEvent) => void;
   openExternal: (url: string) => Promise<void>;
+  updates: Omit<UpdateServiceOptions, 'version'>;
 }
 
 interface PendingImport {
@@ -129,6 +131,7 @@ export class AppController {
   readonly vncProxy = new VncProxyManager();
   readonly oauth: OAuthService;
   readonly cloud: CloudService;
+  readonly updates: UpdateService;
   private readonly pendingImports = new Map<string, PendingImport>();
   private readonly envOAuth: OAuthClientConfig;
 
@@ -148,11 +151,13 @@ export class AppController {
       getConfig: () => this.effectiveOAuthConfig()
     });
     this.cloud = new CloudService(this.oauth);
+    this.updates = new UpdateService({ ...options.updates, version: options.version });
   }
 
   dispose(): void {
     this.vncProxy.closeAll();
     this.oauth.cancelAll();
+    this.updates.cancel();
   }
 
   private effectiveOAuthConfig(): OAuthClientConfig {

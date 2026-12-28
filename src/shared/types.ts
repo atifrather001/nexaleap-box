@@ -213,6 +213,12 @@ export interface CloudResult {
   fileName?: string;
 }
 
+export interface UpdateCheckResult {
+  /** `preparing` means a newer release exists but its installer is not uploaded yet. */
+  status: 'current' | 'available' | 'preparing';
+  latestVersion: string;
+}
+
 export type ApiErrorCode =
   | 'INVALID_INPUT'
   | 'NOT_FOUND'
@@ -228,6 +234,7 @@ export type ApiErrorCode =
   | 'IMPORT_FAILED'
   | 'VNC_FAILED'
   | 'RDP_FAILED'
+  | 'UPDATE_FAILED'
   | 'INVALID_URL'
   | 'INTERNAL_ERROR';
 

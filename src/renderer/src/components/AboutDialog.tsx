@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Copy, ExternalLink } from 'lucide-react';
+import { Check, Copy, ExternalLink, RefreshCw } from 'lucide-react';
 import { getTheme } from '@shared/themes';
 import type { BootstrapData } from '@shared/types';
 import { call } from '../lib/api';
@@ -11,9 +11,10 @@ export interface AboutDialogProps {
   bootstrap: BootstrapData;
   onClose: () => void;
   onShowLicenses: () => void;
+  onCheckForUpdates: () => void;
 }
 
-export function AboutDialog({ bootstrap, onClose, onShowLicenses }: AboutDialogProps): React.JSX.Element {
+export function AboutDialog({ bootstrap, onClose, onShowLicenses, onCheckForUpdates }: AboutDialogProps): React.JSX.Element {
   const [copied, setCopied] = useState(false);
   const copyTimer = useRef<number | null>(null);
   const theme = getTheme(bootstrap.state.settings.theme);
@@ -67,6 +68,11 @@ export function AboutDialog({ bootstrap, onClose, onShowLicenses }: AboutDialogP
           open Windows PCs with RDP, save portable computer profiles and make the workspace yours with eleven colour
           themes.
         </p>
+
+        <button type="button" className="btn btn-primary" onClick={onCheckForUpdates}>
+          <RefreshCw size={16} />
+          Check for updates
+        </button>
 
         <div className="about-links">
           <button type="button" className="btn btn-secondary" onClick={() => openLink(bootstrap.repositoryUrl)}>

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -276,12 +276,44 @@ async function main() {
     const aboutText = await page.locator('.about-modal').innerText();
     assert.match(aboutText, /NexaLeap Box/);
     assert.match(aboutText, /An App by NexaSecure Cloud and AI/);
-    assert.match(aboutText, /Version 0\.1\.0/);
+    const { version } = JSON.parse(readFileSync(path.join(projectRoot, 'package.json'), 'utf8'));
+    assert.ok(aboutText.includes(`Version ${version}`));
     assert.match(aboutText, /noVNC 1\.7\.0/);
     await page.screenshot({ path: path.join(projectRoot, 'test-results', 'smoke-about.png') });
     await page.keyboard.press('Escape');
     await page.locator('.about-modal').waitFor({ state: 'detached' });
     console.log('✓ About screen matches the NexaSecure about layout');
+
+    // Stand in for GitHub, Windows and quitting; everything between them is real.
+    await app.evaluate(({ app: electronApp, net: electronNet, shell }) => {
+      const body = new Uint8Array(3_000_000).fill(7);
+      const digest = 'sha256:' + process.getBuiltinModule('node:crypto').createHash('sha256').update(body).digest('hex');
+      const name = 'NexaLeap-Box-99.0.0-x64.exe';
+      const url = `https://github.com/atifrather001/nexaleap-box/releases/download/v99.0.0/${name}`;
+      globalThis.smokeUpdate = { opened: null, quit: false };
+      electronNet.fetch = async (address) =>
+        address === url
+          ? new Response(body)
+          : Response.json({ tag_name: 'v99.0.0', assets: [{ name, size: body.length, digest, browser_download_url: url }] });
+      shell.openPath = async (file) => {
+        globalThis.smokeUpdate.opened = file;
+        return '';
+      };
+      electronApp.quit = () => {
+        globalThis.smokeUpdate.quit = true;
+      };
+    });
+    await page.getByRole('button', { name: 'About NexaLeap Box', exact: true }).click();
+    await page.getByRole('button', { name: 'Check for updates', exact: true }).click();
+    await page.getByText('NexaLeap Box 99.0.0 is available.').waitFor();
+    await page.screenshot({ path: path.join(projectRoot, 'test-results', 'smoke-update.png') });
+    await page.getByRole('button', { name: 'Download and install', exact: true }).click();
+    await page.getByText('Opening the installer.').waitFor();
+    const update = await waitForValue(() => app.evaluate(() => globalThis.smokeUpdate), (value) => value.quit, 5000, 'the app to close');
+    assert.match(update.opened, /NexaLeap-Box-99\.0\.0-x64\.exe$/);
+    await page.keyboard.press('Escape');
+    await page.locator('.modal').waitFor({ state: 'detached' });
+    console.log('✓ Check for updates downloads, verifies and opens the installer');
 
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.locator('.settings-page').waitFor();
@@ -428,6 +460,7 @@ async function main() {
     if (consoleErrors.length > 0) console.error('Renderer errors:\n', consoleErrors.join('\n'));
     throw error;
   } finally {
+    if (app) await app.evaluate(({ app: electronApp }) => electronApp.exit(0)).catch(() => undefined);
     if (app) await app.close().catch(() => undefined);
     rfb.close();
     rmSync(userData, { recursive: true, force: true });

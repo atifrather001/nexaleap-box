@@ -20,6 +20,7 @@ import { ProfileDialog } from './components/ProfileDialog';
 import { SettingsView } from './components/SettingsView';
 import { Toast, type ToastData } from './components/Toast';
 import { TopBar } from './components/TopBar';
+import { UpdateDialog } from './components/UpdateDialog';
 import { VncSessionView } from './components/VncSessionView';
 
 type AppView = { name: 'home' } | { name: 'settings'; tab: SettingsTab } | { name: 'session'; profileId: string };
@@ -28,6 +29,7 @@ type ModalState =
   | { type: 'profile'; profile?: ComputerProfile }
   | { type: 'about' }
   | { type: 'licenses' }
+  | { type: 'updates' }
   | { type: 'export' }
   | { type: 'import'; selection: ImportSelection }
   | { type: 'delete'; profile: ComputerProfile };
@@ -262,7 +264,16 @@ export default function App(): React.JSX.Element {
       ) : null}
 
       {modal?.type === 'about' ? (
-        <AboutDialog bootstrap={bootstrap} onClose={() => setModal(null)} onShowLicenses={() => setModal({ type: 'licenses' })} />
+        <AboutDialog
+          bootstrap={bootstrap}
+          onClose={() => setModal(null)}
+          onShowLicenses={() => setModal({ type: 'licenses' })}
+          onCheckForUpdates={() => setModal({ type: 'updates' })}
+        />
+      ) : null}
+
+      {modal?.type === 'updates' ? (
+        <UpdateDialog version={bootstrap.version} releasesUrl={bootstrap.releasesUrl} onClose={() => setModal(null)} />
       ) : null}
 
       {modal?.type === 'licenses' ? <LicensesDialog bootstrap={bootstrap} onClose={() => setModal(null)} /> : null}

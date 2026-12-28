@@ -37,7 +37,7 @@ function vncState() {
         host: 'pc.example.test',
         port: 3389,
         username: 'AYESHA',
-        vnc: { quality: 'auto', shared: true, viewOnly: false }
+        vnc: { quality: 'auto', resolution: 'full', shared: true, viewOnly: false }
       })
     ],
     {

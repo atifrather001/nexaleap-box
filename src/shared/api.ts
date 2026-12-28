@@ -14,6 +14,7 @@ import type {
   OAuthProvider,
   RdpLaunchResult,
   StateSnapshot,
+  UpdateCheckResult,
   VncCredentialSaveRequest,
   VncSessionDescriptor,
   VncStartRequest
@@ -46,5 +47,9 @@ export interface NexaLeapApi {
   signOut: () => Promise<ApiResult<StateSnapshot>>;
   backupToCloud: () => Promise<ApiResult<CloudResult>>;
   restoreFromCloud: () => Promise<ApiResult<ImportResult>>;
+  checkForUpdates: () => Promise<ApiResult<UpdateCheckResult>>;
+  installUpdate: () => Promise<ApiResult<{ started: boolean }>>;
+  cancelUpdate: () => Promise<ApiResult<{ canceled: boolean }>>;
+  onUpdateProgress: (callback: (percent: number) => void) => () => void;
   onOAuthEvent: (callback: (event: OAuthEvent) => void) => () => void;
 }

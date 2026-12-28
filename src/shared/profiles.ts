@@ -5,12 +5,17 @@ import type {
   Protocol,
   RdpOptions,
   VncOptions,
-  VncQuality
+  VncQuality,
+  VncResolution
 } from './types';
 
 export const OS_KINDS: readonly OsKind[] = ['macos', 'windows', 'linux'];
 export const PROTOCOLS: readonly Protocol[] = ['vnc', 'rdp'];
 export const VNC_QUALITIES: readonly VncQuality[] = ['auto', 'best', 'balanced', 'fast'];
+
+export const VNC_RESOLUTIONS: readonly VncResolution[] = ['full', 'high', 'medium', 'low'];
+
+export const VNC_RESOLUTION_SCALES: Record<VncResolution, number> = { full: 1, high: 0.75, medium: 0.5, low: 0.35 };
 
 export const OS_LABELS: Record<OsKind, string> = {
   macos: 'macOS',
@@ -30,8 +35,15 @@ export const VNC_QUALITY_LABELS: Record<VncQuality, string> = {
   fast: 'Fastest'
 };
 
+export const VNC_RESOLUTION_LABELS: Record<VncResolution, string> = {
+  full: 'Same as the Mac',
+  high: 'High (75%)',
+  medium: 'Medium (50%)',
+  low: 'Low (35%)'
+};
+
 export function defaultVncOptions(quality: VncQuality = 'auto'): VncOptions {
-  return { quality, shared: true, viewOnly: false };
+  return { quality, resolution: 'full', shared: true, viewOnly: false };
 }
 
 export function defaultRdpOptions(): RdpOptions {
@@ -133,8 +145,12 @@ export function normalizeProfileInput(raw: unknown): ProfileNormalizationResult 
   const quality: VncQuality = VNC_QUALITIES.includes(vncRaw.quality as VncQuality)
     ? (vncRaw.quality as VncQuality)
     : 'auto';
+  const resolution: VncResolution = VNC_RESOLUTIONS.includes(vncRaw.resolution as VncResolution)
+    ? (vncRaw.resolution as VncResolution)
+    : 'full';
   const vnc: VncOptions = {
     quality,
+    resolution,
     shared: cleanBool(vncRaw.shared, true),
     viewOnly: cleanBool(vncRaw.viewOnly, false)
   };

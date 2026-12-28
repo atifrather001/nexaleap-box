@@ -28,6 +28,16 @@ const api: NexaLeapApi = {
   signOut: () => invoke('oauth:sign-out'),
   backupToCloud: () => invoke('cloud:backup'),
   restoreFromCloud: () => invoke('cloud:restore'),
+  checkForUpdates: () => invoke('updates:check'),
+  installUpdate: () => invoke('updates:install'),
+  cancelUpdate: () => invoke('updates:cancel'),
+  onUpdateProgress: (callback: (percent: number) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, percent: number): void => callback(percent);
+    ipcRenderer.on('updates:progress', listener);
+    return () => {
+      ipcRenderer.removeListener('updates:progress', listener);
+    };
+  },
   onOAuthEvent: (callback: (event: OAuthEvent) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, payload: OAuthEvent): void => callback(payload);
     ipcRenderer.on('oauth:event', listener);

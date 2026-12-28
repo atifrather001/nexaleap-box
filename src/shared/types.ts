@@ -8,10 +8,13 @@ export const SCHEMA_VERSION = 1 as const;
 export type Protocol = 'vnc' | 'rdp';
 export type OsKind = 'macos' | 'windows' | 'linux';
 export type VncQuality = 'auto' | 'best' | 'balanced' | 'fast';
+/** How much of a Mac's own resolution to receive. The Mac's screen itself is not changed. */
+export type VncResolution = 'full' | 'high' | 'medium' | 'low';
 export type OAuthProvider = 'google' | 'microsoft';
 
 export interface VncOptions {
   quality: VncQuality;
+  resolution: VncResolution;
   shared: boolean;
   viewOnly: boolean;
 }
@@ -210,6 +213,12 @@ export interface CloudResult {
   fileName?: string;
 }
 
+export interface UpdateCheckResult {
+  /** `preparing` means a newer release exists but its installer is not uploaded yet. */
+  status: 'current' | 'available' | 'preparing';
+  latestVersion: string;
+}
+
 export type ApiErrorCode =
   | 'INVALID_INPUT'
   | 'NOT_FOUND'
@@ -225,6 +234,7 @@ export type ApiErrorCode =
   | 'IMPORT_FAILED'
   | 'VNC_FAILED'
   | 'RDP_FAILED'
+  | 'UPDATE_FAILED'
   | 'INVALID_URL'
   | 'INTERNAL_ERROR';
 

@@ -10,10 +10,12 @@ import {
   ShieldCheck,
   Wifi
 } from 'lucide-react';
-import type { ComputerProfile, ComputerProfileInput, Protocol, StateSnapshot, VncQuality } from '@shared/types';
+import type { ComputerProfile, ComputerProfileInput, Protocol, StateSnapshot, VncQuality, VncResolution } from '@shared/types';
 import {
   OS_LABELS,
   VNC_QUALITY_LABELS,
+  VNC_RESOLUTIONS,
+  VNC_RESOLUTION_LABELS,
   VNC_QUALITIES,
   defaultPort,
   emptyProfileInput,
@@ -461,6 +463,24 @@ export function ProfileDialog({
                 </select>
                 <div className="hint">Choose Fastest on a slow link or for video. On a Mac it uses fewer colours to send less data.</div>
               </div>
+              {draft.os === 'macos' ? (
+                <div className="field">
+                  <label htmlFor="profile-resolution">Resolution in NexaLeap</label>
+                  <select
+                    id="profile-resolution"
+                    className="select"
+                    value={draft.vnc.resolution}
+                    onChange={(event) => updateVnc({ resolution: event.target.value as VncResolution })}
+                  >
+                    {VNC_RESOLUTIONS.map((resolution) => (
+                      <option key={resolution} value={resolution}>
+                        {VNC_RESOLUTION_LABELS[resolution]}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="hint">Lower is faster. The Mac&rsquo;s own screen keeps its resolution.</div>
+                </div>
+              ) : null}
               <div className="field">
                 <span className="field-label">Defaults</span>
                 <div className="static-summary">

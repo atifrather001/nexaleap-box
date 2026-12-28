@@ -14,7 +14,7 @@ export function makeProfile(overrides: Partial<ComputerProfile> = {}): ComputerP
     username: 'studio',
     domain: '',
     notes: '',
-    vnc: { quality: 'auto', shared: true, viewOnly: false },
+    vnc: { quality: 'auto', resolution: 'full', shared: true, viewOnly: false },
     rdp: { fullScreen: false, allMonitors: false, clipboard: true, audio: true },
     createdAt: FIXED_NOW,
     updatedAt: FIXED_NOW,

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -56,6 +56,8 @@ function startRfbTestServer() {
     const state = {
       clientClipboard: null,
       clicks: 0,
+      lastClick: null,
+      scale: 1,
       updatesSent: 0,
       connections: 0
     };
@@ -69,6 +71,24 @@ function startRfbTestServer() {
       let buffer = Buffer.alloc(0);
       let clipboardTimer = null;
 
+      // Like a Mac: announce the smaller size, then send it only when asked for the whole picture.
+      let resizePending = false;
+      const sendScaled = () => {
+        const width = Math.round(WIDTH * state.scale);
+        const height = Math.round(HEIGHT * state.scale);
+        const header = Buffer.alloc(16);
+        header.writeUInt16BE(1, 2);
+        header.writeUInt16BE(width, 8);
+        header.writeUInt16BE(height, 10);
+        if (resizePending) {
+          header.writeInt32BE(-223, 12);
+          socket.write(header);
+        } else {
+          state.updatesSent += 1;
+          socket.write(Buffer.concat([header, Buffer.alloc(width * height * 4, 200)]));
+        }
+        resizePending = false;
+      };
       const sendFrame = () => {
         state.updatesSent += 1;
         const header = Buffer.alloc(16);
@@ -133,8 +153,11 @@ function startRfbTestServer() {
               buffer = buffer.subarray(length);
             } else if (messageType === 3) {
               if (buffer.length < 10) return;
+              const whole = buffer[1] === 0;
               buffer = buffer.subarray(10);
-              if (state.updatesSent === 0) sendFrame();
+              if (state.scale !== 1) {
+                if (resizePending || whole) sendScaled();
+              } else if (state.updatesSent === 0) sendFrame();
             } else if (messageType === 4) {
               if (buffer.length < 8) return;
               buffer = buffer.subarray(8);
@@ -142,8 +165,10 @@ function startRfbTestServer() {
               if (buffer.length < 6) return;
               if (buffer[1] === 1) {
                 state.clicks += 1;
+                state.lastClick = [buffer.readUInt16BE(2), buffer.readUInt16BE(4)];
                 // Redraw after a click, as a real desktop would.
-                sendFrame();
+                if (state.scale === 1) sendFrame();
+                else sendScaled();
               }
               buffer = buffer.subarray(6);
             } else if (messageType === 6) {
@@ -152,6 +177,12 @@ function startRfbTestServer() {
               if (buffer.length < 8 + length) return;
               state.clientClipboard = buffer.subarray(8, 8 + length).toString('utf8');
               buffer = buffer.subarray(8 + length);
+            } else if (messageType === 8) {
+              if (buffer.length < 10) return;
+              state.scale = buffer.readDoubleBE(2);
+              buffer = buffer.subarray(10);
+              resizePending = true;
+              sendScaled();
             } else if (messageType === 251) {
               if (buffer.length < 8) return;
               const length = 8 + buffer[6] * 16;
@@ -245,12 +276,44 @@ async function main() {
     const aboutText = await page.locator('.about-modal').innerText();
     assert.match(aboutText, /NexaLeap Box/);
     assert.match(aboutText, /An App by NexaSecure Cloud and AI/);
-    assert.match(aboutText, /Version 0\.1\.0/);
+    const { version } = JSON.parse(readFileSync(path.join(projectRoot, 'package.json'), 'utf8'));
+    assert.ok(aboutText.includes(`Version ${version}`));
     assert.match(aboutText, /noVNC 1\.7\.0/);
     await page.screenshot({ path: path.join(projectRoot, 'test-results', 'smoke-about.png') });
     await page.keyboard.press('Escape');
     await page.locator('.about-modal').waitFor({ state: 'detached' });
     console.log('✓ About screen matches the NexaSecure about layout');
+
+    // Stand in for GitHub, Windows and quitting; everything between them is real.
+    await app.evaluate(({ app: electronApp, net: electronNet, shell }) => {
+      const body = new Uint8Array(3_000_000).fill(7);
+      const digest = 'sha256:' + process.getBuiltinModule('node:crypto').createHash('sha256').update(body).digest('hex');
+      const name = 'NexaLeap-Box-99.0.0-x64.exe';
+      const url = `https://github.com/atifrather001/nexaleap-box/releases/download/v99.0.0/${name}`;
+      globalThis.smokeUpdate = { opened: null, quit: false };
+      electronNet.fetch = async (address) =>
+        address === url
+          ? new Response(body)
+          : Response.json({ tag_name: 'v99.0.0', assets: [{ name, size: body.length, digest, browser_download_url: url }] });
+      shell.openPath = async (file) => {
+        globalThis.smokeUpdate.opened = file;
+        return '';
+      };
+      electronApp.quit = () => {
+        globalThis.smokeUpdate.quit = true;
+      };
+    });
+    await page.getByRole('button', { name: 'About NexaLeap Box', exact: true }).click();
+    await page.getByRole('button', { name: 'Check for updates', exact: true }).click();
+    await page.getByText('NexaLeap Box 99.0.0 is available.').waitFor();
+    await page.screenshot({ path: path.join(projectRoot, 'test-results', 'smoke-update.png') });
+    await page.getByRole('button', { name: 'Download and install', exact: true }).click();
+    await page.getByText('Opening the installer.').waitFor();
+    const update = await waitForValue(() => app.evaluate(() => globalThis.smokeUpdate), (value) => value.quit, 5000, 'the app to close');
+    assert.match(update.opened, /NexaLeap-Box-99\.0\.0-x64\.exe$/);
+    await page.keyboard.press('Escape');
+    await page.locator('.modal').waitFor({ state: 'detached' });
+    console.log('✓ Check for updates downloads, verifies and opens the installer');
 
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.locator('.settings-page').waitFor();
@@ -354,6 +417,34 @@ async function main() {
     assert.ok(finalState?.profiles[0].lastConnectedAt, 'Connecting should update the last-connected timestamp.');
     console.log('✓ Disconnect returns home and records the last-connected time');
 
+    await page.getByRole('button', { name: 'Edit Smoke Test Mac', exact: true }).click();
+    await page.getByLabel('Resolution in NexaLeap').selectOption('medium');
+    await page.getByLabel('Resolution in NexaLeap').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(projectRoot, 'test-results', 'smoke-resolution.png') });
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await page.locator('.modal').waitFor({ state: 'detached' });
+    const updatesBefore = rfb.state.updatesSent;
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await page.locator('.session-status.status-connected').waitFor({ timeout: 15_000 });
+    const remote = page.locator('.session-screen canvas');
+    await waitForValue(
+      () => remote.evaluate((canvas) => [canvas.width, canvas.height]),
+      ([width, height]) => width === WIDTH / 2 && height === HEIGHT / 2,
+      5000,
+      'the remote picture to shrink to half size'
+    );
+    await waitForValue(() => rfb.state.updatesSent, (value) => value > updatesBefore, 5000, 'the smaller picture');
+    await remote.click();
+    await waitForValue(
+      () => rfb.state.lastClick,
+      ([x, y]) => Math.abs(x - WIDTH / 2) <= 3 && Math.abs(y - HEIGHT / 2) <= 3,
+      3000,
+      'a click in the middle to reach the middle of the full-size remote screen'
+    );
+    await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
+    await page.locator('.home').waitFor();
+    console.log('✓ A lower resolution shrinks the picture and keeps clicks in place');
+
     assert.deepEqual(consoleErrors, [], 'The renderer should not report console errors.');
     console.log('\nSmoke test passed.');
   } catch (error) {
@@ -369,6 +460,7 @@ async function main() {
     if (consoleErrors.length > 0) console.error('Renderer errors:\n', consoleErrors.join('\n'));
     throw error;
   } finally {
+    if (app) await app.evaluate(({ app: electronApp }) => electronApp.exit(0)).catch(() => undefined);
     if (app) await app.close().catch(() => undefined);
     rfb.close();
     rmSync(userData, { recursive: true, force: true });

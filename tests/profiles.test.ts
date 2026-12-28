@@ -26,6 +26,16 @@ describe('profile input validation', () => {
     });
   });
 
+  it('keeps a known resolution and treats older or unknown ones as full', () => {
+    const resolution = (vnc: object): unknown => {
+      const result = normalizeProfileInput({ name: 'Mac', os: 'macos', protocol: 'vnc', host: 'mac.local', port: 5900, vnc });
+      return result.ok ? result.input.vnc.resolution : null;
+    };
+    expect(resolution({ resolution: 'medium' })).toBe('medium');
+    expect(resolution({ quality: 'fast' })).toBe('full');
+    expect(resolution({ resolution: 'tiny' })).toBe('full');
+  });
+
   it('rejects missing names, embedded ports, schemes and invalid ports', () => {
     const missingName = normalizeProfileInput({ name: ' ', host: 'mac-mini.local', port: 5900 });
     expect(missingName.ok).toBe(false);
@@ -81,7 +91,7 @@ describe('profile input validation', () => {
       username: '',
       domain: '',
       notes: '',
-      vnc: { quality: 'auto', shared: true, viewOnly: false },
+      vnc: { quality: 'auto', resolution: 'full', shared: true, viewOnly: false },
       rdp: { fullScreen: false, allMonitors: false, clipboard: true, audio: true }
     });
     expect(errors.length).toBeGreaterThanOrEqual(3);

@@ -37,7 +37,7 @@ npm run build
 npm run dist:win
 ```
 
-`release/NexaLeap-Box-0.1.0-x64-nsis.exe` and `release/NexaLeap-Box-0.1.0-x64.zip` are produced.
+`release/NexaLeap-Box-0.3.0-x64.exe` and `release/NexaLeap-Box-0.3.0-x64.zip` are produced.
 
 ### First connection to a Mac
 
@@ -58,6 +58,8 @@ See [`docs/macos-setup.md`](docs/macos-setup.md). In brief: turn on Screen Shari
 - Encrypted local vault for VNC passwords using Electron safeStorage.
 - `.nxbox` backup import/export with AES-256-GCM + scrypt for encrypted backups.
 - Optional Google / Microsoft sign-in for cloud backups (device-code flow; no client secret stored).
+- A lower resolution for each Mac, while the Mac's own screen keeps its resolution.
+- Check for updates in About. GitHub is contacted only when you click it.
 - Eleven coordinated colour themes applied live.
 - GitHub Actions CI and Windows release workflows (`npm run dist:win`).
 

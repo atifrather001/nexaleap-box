@@ -20,6 +20,7 @@ import { shortAddress } from '../lib/format';
 import { requestFewerColours, usesFewerColours } from '../lib/fewerColours';
 import { showFallbackCursor } from '../lib/fallbackCursor';
 import { installFastZrle } from '../lib/fastZrle';
+import { ReducedResolution, resolutionScale } from '../lib/reducedResolution';
 import { SessionStats } from '../lib/sessionStats';
 import type { ToastTone } from '../ui';
 import { Logo } from './Logo';
@@ -46,6 +47,9 @@ const QUALITY_LEVELS: Record<VncQuality, { quality: number; compression: number 
   balanced: { quality: 6, compression: 4 },
   fast: { quality: 2, compression: 1 }
 };
+
+/** How long a Mac gets to answer the request for a smaller picture. */
+const RESOLUTION_ANSWER_MS = 10_000;
 
 const STATUS_LABELS: Record<ConnectionStatus, string> = {
   connecting: 'Connecting',
@@ -97,6 +101,7 @@ export function VncSessionView({
   const [fitToWindow, setFitToWindow] = useState(settings.fitRemoteToWindow);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [sendingClipboard, setSendingClipboard] = useState(false);
+  const [resolutionReduced, setResolutionReduced] = useState<boolean | null>(null);
   const [showStats, setShowStats] = useState(false);
 
   const screenRef = useRef<HTMLDivElement>(null);
@@ -131,13 +136,14 @@ export function VncSessionView({
   }, []);
 
   const connect = useCallback(
-    async (credentials?: VncCredentialValues): Promise<void> => {
+    async (credentials?: VncCredentialValues, fullResolution = false): Promise<void> => {
       const generation = ++generationRef.current;
       releaseCurrent(false);
       setStatus('connecting');
       setErrorMessage('');
       setAccessRequest(null);
       setVerificationRequest(null);
+      setResolutionReduced(null);
       const currentProfile = profileRef.current;
 
       try {
@@ -174,6 +180,9 @@ export function VncSessionView({
         });
         rfbRef.current = rfb;
         if (!usesFewerColours(currentProfile) || !requestFewerColours(rfb)) installFastZrle(rfb);
+        const scale = fullResolution ? 1 : resolutionScale(currentProfile);
+        const reduced = scale < 1 ? ReducedResolution.install(rfb, scale) : null;
+        let awaitingResolution = false;
         statsRef.current = new SessionStats(rfb, channel);
         rfb.background = '#04070d';
         rfb.viewOnly = currentProfile.vnc.viewOnly;
@@ -191,6 +200,18 @@ export function VncSessionView({
           setAccessRequest(null);
           setVerificationRequest(null);
           setErrorMessage('');
+          if (reduced) {
+            reduced.request();
+            awaitingResolution = true;
+            window.setTimeout(() => {
+              awaitingResolution = false;
+              if (rfbRef.current !== rfb) return;
+              setResolutionReduced(reduced.applied);
+              if (!reduced.applied) {
+                callbacksRef.current.onToast('info', 'This Mac did not accept the lower resolution, so it is shown at full size.');
+              }
+            }, RESOLUTION_ANSWER_MS);
+          }
           try {
             rfb.focus();
           } catch {
@@ -220,6 +241,12 @@ export function VncSessionView({
           if (bridgeId) void window.nexaleap.stopVnc(bridgeId).catch(() => undefined);
           setAccessRequest(null);
           setVerificationRequest(null);
+          if (awaitingResolution && !reduced?.applied) {
+            // Some servers may close the connection on a message they do not know.
+            callbacksRef.current.onToast('info', 'Reconnecting at full resolution because the Mac closed the connection.');
+            void connect(credentials, true);
+            return;
+          }
           const detail = (event as CustomEvent<{ clean: boolean }>).detail;
           if (detail?.clean) {
             setStatus('disconnected');
@@ -489,7 +516,7 @@ export function VncSessionView({
         <div className="session-screen" ref={screenRef} aria-label={`Remote screen of ${profile.name}`} />
 
         {status === 'connected' && showStats ? (
-          <SessionStatsPanel statsRef={statsRef} host={profile.host} port={profile.port} fewerColours={usesFewerColours(profile)} />
+          <SessionStatsPanel statsRef={statsRef} host={profile.host} port={profile.port} fewerColours={usesFewerColours(profile)} resolutionReduced={resolutionReduced} />
         ) : null}
 
         {status !== 'connected' ? (

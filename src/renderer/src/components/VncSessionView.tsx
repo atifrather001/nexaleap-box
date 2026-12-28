@@ -20,6 +20,9 @@ import { shortAddress } from '../lib/format';
 import { requestFewerColours, usesFewerColours } from '../lib/fewerColours';
 import { showFallbackCursor } from '../lib/fallbackCursor';
 import { installFastZrle } from '../lib/fastZrle';
+import { MacPointer } from '../lib/macPointer';
+import { installMacScroll } from '../lib/macScroll';
+import { installPointerSize } from '../lib/pointerSize';
 import { ReducedResolution, resolutionScale } from '../lib/reducedResolution';
 import { SessionStats } from '../lib/sessionStats';
 import type { ToastTone } from '../ui';
@@ -107,6 +110,7 @@ export function VncSessionView({
   const screenRef = useRef<HTMLDivElement>(null);
   const rfbRef = useRef<RFB | null>(null);
   const statsRef = useRef<SessionStats | null>(null);
+  const pointerRef = useRef<MacPointer | null>(null);
   const bridgeIdRef = useRef<string | null>(null);
   const generationRef = useRef(0);
   const fitRef = useRef(settings.fitRemoteToWindow);
@@ -179,6 +183,8 @@ export function VncSessionView({
           credentials: rfbCredentials
         });
         rfbRef.current = rfb;
+        if (currentProfile.os === 'macos') installPointerSize(rfb, () => settingsRef.current.macPointerSize);
+        pointerRef.current = MacPointer.install(rfb, currentProfile);
         if (!usesFewerColours(currentProfile) || !requestFewerColours(rfb)) installFastZrle(rfb);
         const scale = fullResolution ? 1 : resolutionScale(currentProfile);
         const reduced = scale < 1 ? ReducedResolution.install(rfb, scale) : null;
@@ -332,6 +338,12 @@ export function VncSessionView({
       if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
     };
   }, [connect, profile.id, releaseCurrent]);
+
+  useEffect(() => {
+    const screen = screenRef.current;
+    if (!screen || profile.os !== 'macos') return undefined;
+    return installMacScroll(screen, () => settingsRef.current.macScrollSpeed);
+  }, [profile.os]);
 
   const goBack = (): void => callbacksRef.current.onBack();
 
@@ -516,7 +528,7 @@ export function VncSessionView({
         <div className="session-screen" ref={screenRef} aria-label={`Remote screen of ${profile.name}`} />
 
         {status === 'connected' && showStats ? (
-          <SessionStatsPanel statsRef={statsRef} host={profile.host} port={profile.port} fewerColours={usesFewerColours(profile)} resolutionReduced={resolutionReduced} />
+          <SessionStatsPanel statsRef={statsRef} pointerRef={pointerRef} host={profile.host} port={profile.port} fewerColours={usesFewerColours(profile)} resolutionReduced={resolutionReduced} />
         ) : null}
 
         {status !== 'connected' ? (

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import electronPath from 'electron';
 import { _electron as electron } from 'playwright-core';
@@ -56,6 +57,8 @@ function startRfbTestServer() {
     const state = {
       clientClipboard: null,
       clicks: 0,
+      scrollSteps: 0,
+      encodings: [],
       lastClick: null,
       scale: 1,
       updatesSent: 0,
@@ -67,6 +70,20 @@ function startRfbTestServer() {
       sockets.add(socket);
       socket.on('close', () => sockets.delete(socket));
       state.connections += 1;
+      // Apple's pointer format: hotspot and size, an id, a length, then zlib(BGRX + opacity).
+      state.sendPointer = (side, hot) => {
+        const shape = zlib.deflateSync(Buffer.concat([Buffer.alloc(side * side * 4), Buffer.alloc(side * side, 255)]));
+        const header = Buffer.alloc(24);
+        header.writeUInt16BE(1, 2);
+        header.writeUInt16BE(hot, 4);
+        header.writeUInt16BE(hot, 6);
+        header.writeUInt16BE(side, 8);
+        header.writeUInt16BE(side, 10);
+        header.writeInt32BE(1104, 12);
+        header.writeUInt32BE(5, 16);
+        header.writeUInt32BE(shape.length, 20);
+        socket.write(Buffer.concat([header, shape]));
+      };
       let phase = 'version';
       let buffer = Buffer.alloc(0);
       let clipboardTimer = null;
@@ -150,6 +167,7 @@ function startRfbTestServer() {
               if (buffer.length < 4) return;
               const length = 4 + 4 * buffer.readUInt16BE(2);
               if (buffer.length < length) return;
+              state.encodings = Array.from({ length: (length - 4) / 4 }, (_, i) => buffer.readInt32BE(4 + i * 4));
               buffer = buffer.subarray(length);
             } else if (messageType === 3) {
               if (buffer.length < 10) return;
@@ -163,6 +181,7 @@ function startRfbTestServer() {
               buffer = buffer.subarray(8);
             } else if (messageType === 5) {
               if (buffer.length < 6) return;
+              if (buffer[1] === 16) state.scrollSteps += 1;
               if (buffer[1] === 1) {
                 state.clicks += 1;
                 state.lastClick = [buffer.readUInt16BE(2), buffer.readUInt16BE(4)];
@@ -328,6 +347,9 @@ async function main() {
     assert.equal(savedTheme, 'rose-quartz');
     console.log('✓ Colour theme switch applies instantly and persists');
 
+    await page.getByRole('button', { name: /Connection/ }).first().click();
+    await page.getByLabel('Pointer size on Macs').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(projectRoot, 'test-results', 'smoke-connection.png') });
     await page.getByRole('button', { name: 'Back to computers', exact: true }).click();
     await page.locator('.home').waitFor();
 
@@ -361,6 +383,24 @@ async function main() {
     await page.locator('.session-screen canvas').click();
     await waitForValue(() => rfb.state.clicks, (value) => value > 0, 3000, 'the RFB test server to receive a mouse click');
     console.log('✓ Mouse clicks reach the remote computer');
+
+    assert.ok(rfb.state.encodings.includes(1104), 'A Mac should be asked for its pointer shapes.');
+    rfb.state.sendPointer(18, 9);
+    await waitForValue(
+      () =>
+        page.evaluate(() => {
+          const { cursor } = document.querySelector('.session-screen canvas').style;
+          return cursor.startsWith('url(') ? /\D18 18, default$/.test(cursor) : document.querySelector('body > canvas')?.width === 36;
+        }),
+      Boolean,
+      3000,
+      'the pointer to take the shape the Mac sent, at twice the size'
+    );
+    console.log('✓ The pointer takes the shape the Mac sends');
+
+    await page.mouse.wheel(0, 100);
+    await waitForValue(() => rfb.state.scrollSteps, (value) => value === 5, 3000, 'one wheel notch to scroll five steps');
+    console.log('✓ A wheel notch scrolls several steps on a Mac');
 
     await page.evaluate(async (text) => {
       const result = await window.nexaleap.copyText(text);

@@ -8,10 +8,13 @@ export const SCHEMA_VERSION = 1 as const;
 export type Protocol = 'vnc' | 'rdp';
 export type OsKind = 'macos' | 'windows' | 'linux';
 export type VncQuality = 'auto' | 'best' | 'balanced' | 'fast';
+/** How much of a Mac's own resolution to receive. The Mac's screen itself is not changed. */
+export type VncResolution = 'full' | 'high' | 'medium' | 'low';
 export type OAuthProvider = 'google' | 'microsoft';
 
 export interface VncOptions {
   quality: VncQuality;
+  resolution: VncResolution;
   shared: boolean;
   viewOnly: boolean;
 }

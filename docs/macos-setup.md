@@ -29,6 +29,10 @@ The default VNC port is **5900**.
 4. Tick **Remember on this computer** to store the password in Windows-protected local storage.
 5. Click **Save computer**, then **Connect**.
 
+## Use a lower resolution only in NexaLeap Box
+
+Edit the computer and set **Resolution in NexaLeap** to High, Medium or Low. The Mac sends a smaller picture, which is faster, and its own screen keeps its resolution. If the Mac does not accept the request, NexaLeap Box shows it at full size and says so.
+
 ## Troubleshooting
 
 | Symptom | Likely cause |

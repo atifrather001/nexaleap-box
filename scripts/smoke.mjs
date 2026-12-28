@@ -56,6 +56,8 @@ function startRfbTestServer() {
     const state = {
       clientClipboard: null,
       clicks: 0,
+      lastClick: null,
+      scale: 1,
       updatesSent: 0,
       connections: 0
     };
@@ -69,6 +71,24 @@ function startRfbTestServer() {
       let buffer = Buffer.alloc(0);
       let clipboardTimer = null;
 
+      // Like a Mac: announce the smaller size, then send it only when asked for the whole picture.
+      let resizePending = false;
+      const sendScaled = () => {
+        const width = Math.round(WIDTH * state.scale);
+        const height = Math.round(HEIGHT * state.scale);
+        const header = Buffer.alloc(16);
+        header.writeUInt16BE(1, 2);
+        header.writeUInt16BE(width, 8);
+        header.writeUInt16BE(height, 10);
+        if (resizePending) {
+          header.writeInt32BE(-223, 12);
+          socket.write(header);
+        } else {
+          state.updatesSent += 1;
+          socket.write(Buffer.concat([header, Buffer.alloc(width * height * 4, 200)]));
+        }
+        resizePending = false;
+      };
       const sendFrame = () => {
         state.updatesSent += 1;
         const header = Buffer.alloc(16);
@@ -133,8 +153,11 @@ function startRfbTestServer() {
               buffer = buffer.subarray(length);
             } else if (messageType === 3) {
               if (buffer.length < 10) return;
+              const whole = buffer[1] === 0;
               buffer = buffer.subarray(10);
-              if (state.updatesSent === 0) sendFrame();
+              if (state.scale !== 1) {
+                if (resizePending || whole) sendScaled();
+              } else if (state.updatesSent === 0) sendFrame();
             } else if (messageType === 4) {
               if (buffer.length < 8) return;
               buffer = buffer.subarray(8);
@@ -142,8 +165,10 @@ function startRfbTestServer() {
               if (buffer.length < 6) return;
               if (buffer[1] === 1) {
                 state.clicks += 1;
+                state.lastClick = [buffer.readUInt16BE(2), buffer.readUInt16BE(4)];
                 // Redraw after a click, as a real desktop would.
-                sendFrame();
+                if (state.scale === 1) sendFrame();
+                else sendScaled();
               }
               buffer = buffer.subarray(6);
             } else if (messageType === 6) {
@@ -152,6 +177,12 @@ function startRfbTestServer() {
               if (buffer.length < 8 + length) return;
               state.clientClipboard = buffer.subarray(8, 8 + length).toString('utf8');
               buffer = buffer.subarray(8 + length);
+            } else if (messageType === 8) {
+              if (buffer.length < 10) return;
+              state.scale = buffer.readDoubleBE(2);
+              buffer = buffer.subarray(10);
+              resizePending = true;
+              sendScaled();
             } else if (messageType === 251) {
               if (buffer.length < 8) return;
               const length = 8 + buffer[6] * 16;
@@ -353,6 +384,34 @@ async function main() {
     assert.equal(finalState?.profiles.length, 1);
     assert.ok(finalState?.profiles[0].lastConnectedAt, 'Connecting should update the last-connected timestamp.');
     console.log('✓ Disconnect returns home and records the last-connected time');
+
+    await page.getByRole('button', { name: 'Edit Smoke Test Mac', exact: true }).click();
+    await page.getByLabel('Resolution in NexaLeap').selectOption('medium');
+    await page.getByLabel('Resolution in NexaLeap').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(projectRoot, 'test-results', 'smoke-resolution.png') });
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await page.locator('.modal').waitFor({ state: 'detached' });
+    const updatesBefore = rfb.state.updatesSent;
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await page.locator('.session-status.status-connected').waitFor({ timeout: 15_000 });
+    const remote = page.locator('.session-screen canvas');
+    await waitForValue(
+      () => remote.evaluate((canvas) => [canvas.width, canvas.height]),
+      ([width, height]) => width === WIDTH / 2 && height === HEIGHT / 2,
+      5000,
+      'the remote picture to shrink to half size'
+    );
+    await waitForValue(() => rfb.state.updatesSent, (value) => value > updatesBefore, 5000, 'the smaller picture');
+    await remote.click();
+    await waitForValue(
+      () => rfb.state.lastClick,
+      ([x, y]) => Math.abs(x - WIDTH / 2) <= 3 && Math.abs(y - HEIGHT / 2) <= 3,
+      3000,
+      'a click in the middle to reach the middle of the full-size remote screen'
+    );
+    await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
+    await page.locator('.home').waitFor();
+    console.log('✓ A lower resolution shrinks the picture and keeps clicks in place');
 
     assert.deepEqual(consoleErrors, [], 'The renderer should not report console errors.');
     console.log('\nSmoke test passed.');

@@ -10,9 +10,11 @@ export interface SessionStatsPanelProps {
   host: string;
   port: number;
   fewerColours: boolean;
+  /** Null when the full resolution was chosen. */
+  resolutionReduced: boolean | null;
 }
 
-export function SessionStatsPanel({ statsRef, host, port, fewerColours }: SessionStatsPanelProps): React.JSX.Element {
+export function SessionStatsPanel({ statsRef, host, port, fewerColours, resolutionReduced }: SessionStatsPanelProps): React.JSX.Element {
   const [sample, setSample] = useState<SessionStatsSample | null>(null);
   const [encodings, setEncodings] = useState('');
   const [drawTime, setDrawTime] = useState('…');
@@ -63,6 +65,12 @@ export function SessionStatsPanel({ statsRef, host, port, fewerColours }: Sessio
       <dd>{sample ? `${sample.megabitsPerSecond.toFixed(1)} Mbps` : '…'}</dd>
       <dt>Remote screen</dt>
       <dd>{sample?.width ? `${sample.width} × ${sample.height}` : '…'}</dd>
+      {resolutionReduced === null ? null : (
+        <>
+          <dt>Lower resolution</dt>
+          <dd>{resolutionReduced ? 'On' : 'Not accepted by the Mac'}</dd>
+        </>
+      )}
       <dt>Colours</dt>
       <dd>{fewerColours ? 'Fewer (faster)' : 'Full'}</dd>
       <dt>Picture format</dt>

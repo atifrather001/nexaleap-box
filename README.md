@@ -1,8 +1,8 @@
 # NexaLeap Box
 
-**Free, open-source remote desktop for Windows.** Connect from Windows to macOS Screen Sharing (VNC), Windows PCs via RDP, and any standard VNC server — without an agent or relay server required. Save portable computer profiles, choose from eleven colour themes, and back up your configuration optionally to your own Google Drive or OneDrive app folder.
+NexaLeap Box is a free, open source remote desktop client for Windows. Use it to control a Mac from a Windows PC through macOS Screen Sharing (VNC), to open other Windows PCs with RDP, and to connect to any standard VNC server. There is no agent to install on the other computer, no relay server and no account. Save your computers, choose a colour theme, and back up your settings to a file, Google Drive or OneDrive.
 
-> **About screen in the NexaSecure Cloud and AI style.** Top-left gear settings button with an in-app gear icon.
+**[Download NexaLeap Box for Windows](https://github.com/atifrather001/nexaleap-box/releases/latest)**
 
 ![NexaLeap Box computer list](docs/screenshots/home.png)
 
@@ -15,7 +15,9 @@
 - **Eleven colour themes:** Terracotta Clay, Rose Quartz, Midnight Sapphire, Olive Grove, Sea Glass, Royal Amethyst, Solar Bronze, Graphite Noir, Crimson Velvet, Polar Pearl and Sage & Ivory.
 - **Local-first and open source:** MIT-licensed. No analytics. No required account. Direct connections between your computers only.
 
-## Try it
+## Install
+
+Download `NexaLeap-Box-<version>-x64.exe` from the [latest release](https://github.com/atifrather001/nexaleap-box/releases/latest) and run it. The installer isn't code-signed, so Windows may show a warning first.
 
 ### From source
 

@@ -39,7 +39,7 @@ npm run build
 npm run dist:win
 ```
 
-`release/NexaLeap-Box-0.4.0-x64.exe` and `release/NexaLeap-Box-0.4.0-x64.zip` are produced.
+`release/NexaLeap-Box-0.4.1-x64.exe` and `release/NexaLeap-Box-0.4.1-x64.zip` are produced.
 
 ### First connection to a Mac
 

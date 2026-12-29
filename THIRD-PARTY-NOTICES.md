@@ -24,7 +24,7 @@ NexaLeap Box bundles or uses the following third-party software. This file is pr
 
 | Asset | Role | Licence | Source |
 | --- | --- | --- | --- |
-| NexaLeap Box logo | Application branding | MIT (NexaSecure Cloud and AI Inc.) | `src/renderer/src/assets/logo.svg` |
+| NexaLeap Box logo | Application branding | MIT (NexaSecure Cloud and AI Inc.) | `src/renderer/src/assets/logo.png` |
 
 noVNC is used unmodified. Its full MPL-2.0 text is retained in `node_modules/@novnc/novnc/LICENSE.txt`.
 

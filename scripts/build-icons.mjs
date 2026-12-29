@@ -1,18 +1,17 @@
-import { copyFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import pngToIco from 'png-to-ico';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const source = path.join(root, 'src', 'renderer', 'src', 'assets', 'logo.svg');
+const source = path.join(root, 'src', 'renderer', 'src', 'assets', 'logo.png');
 const buildDir = path.join(root, 'build');
 const iconPng = path.join(buildDir, 'icon.png');
 const iconIco = path.join(buildDir, 'icon.ico');
 const sizes = [256, 128, 64, 48, 32, 16];
 
 mkdirSync(buildDir, { recursive: true });
-copyFileSync(source, path.join(buildDir, 'icon.svg'));
 
 await sharp(source).resize(512, 512).png().toFile(iconPng);
 

@@ -116,7 +116,7 @@ export function ConnectionSettings({ settings, profileCount, onUpdateSettings }:
           <div className="toggle-row">
             <div>
               <strong>Synchronise the clipboard</strong>
-              <span>Copy text from the remote computer into your Windows clipboard. Sending your Windows clipboard to the Mac stays a toolbar action.</span>
+              <span>Text you copy in Windows is sent to the Mac you are controlling, and Ctrl+V pastes it there. Text that the remote computer shares is copied to Windows.</span>
             </div>
             <Switch
               checked={settings.clipboardSync}

@@ -268,8 +268,8 @@ export function HomeView({
               </div>
               <h3>Connect and leap</h3>
               <p>
-                Click Connect to open the remote screen without leaving NexaLeap Box. Send your Windows clipboard to the
-                Mac with a toolbar button, and keep your password optional.
+                Click Connect to open the remote screen without leaving NexaLeap Box. Copy text in Windows
+                and paste it on the Mac with Ctrl+V, and keep your password optional.
               </p>
               <div className="step-hint">The connection runs directly between your computers.</div>
             </article>

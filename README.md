@@ -39,7 +39,7 @@ npm run build
 npm run dist:win
 ```
 
-`release/NexaLeap-Box-0.4.1-x64.exe` and `release/NexaLeap-Box-0.4.1-x64.zip` are produced.
+`release/NexaLeap-Box-0.5.0-x64.exe` and `release/NexaLeap-Box-0.5.0-x64.zip` are produced.
 
 ### First connection to a Mac
 
@@ -63,6 +63,7 @@ See [`docs/macos-setup.md`](docs/macos-setup.md). In brief: turn on Screen Shari
 - A lower resolution for each Mac, while the Mac's own screen keeps its resolution.
 - The Mac's own pointer shapes, with settings for pointer size and scrolling speed.
 - A session toolbar like Apple's Screen Sharing: control or only watch, Apps, Mission Control, Show desktop, zoom and fit to window.
+- Copy text in Windows and paste it on the Mac with Ctrl+V.
 - Check for updates in About. GitHub is contacted only when you click it.
 - Eleven coordinated colour themes applied live.
 - GitHub Actions CI and Windows release workflows (`npm run dist:win`).

@@ -56,8 +56,8 @@ function startRfbTestServer() {
   return new Promise((resolve, reject) => {
     const state = {
       clientClipboard: null,
-      clicks: 0,
       keys: [],
+      clicks: 0,
       scrollSteps: 0,
       encodings: [],
       lastClick: null,
@@ -179,7 +179,7 @@ function startRfbTestServer() {
               } else if (state.updatesSent === 0) sendFrame();
             } else if (messageType === 4) {
               if (buffer.length < 8) return;
-              state.keys.push([buffer.readUInt32BE(4), buffer[1]]);
+              state.keys.push(`${buffer[1] ? '+' : '-'}${buffer.readUInt32BE(4).toString(16)}`);
               buffer = buffer.subarray(8);
             } else if (messageType === 5) {
               if (buffer.length < 6) return;
@@ -196,8 +196,17 @@ function startRfbTestServer() {
               if (buffer.length < 8) return;
               const length = buffer.readUInt32BE(4);
               if (buffer.length < 8 + length) return;
-              state.clientClipboard = buffer.subarray(8, 8 + length).toString('utf8');
+              // Like a Mac: standard clipboard text is ignored.
               buffer = buffer.subarray(8 + length);
+            } else if (messageType === 0x1f) {
+              if (buffer.length < 16) return;
+              const length = buffer.readUInt32BE(12);
+              if (buffer.length < 16 + length) return;
+              const item = zlib.inflateSync(buffer.subarray(16, 16 + length), { finishFlush: zlib.constants.Z_SYNC_FLUSH });
+              assert.equal(item.length, buffer.readUInt32BE(8));
+              const data = 8 + item.readUInt32BE(4) + 12;
+              state.clientClipboard = item.subarray(data, data + item.readUInt32BE(data - 4)).toString('utf8');
+              buffer = buffer.subarray(16 + length);
             } else if (messageType === 8) {
               if (buffer.length < 10) return;
               state.scale = buffer.readDoubleBE(2);
@@ -218,7 +227,7 @@ function startRfbTestServer() {
       };
 
       // RFB 3.8: the server sends its protocol version first.
-      socket.write(Buffer.from('RFB 003.008\n'));
+      socket.write(Buffer.from('RFB 003.889\n'));
       socket.on('data', (chunk) => {
         buffer = Buffer.concat([buffer, chunk]);
         consume();
@@ -427,6 +436,14 @@ async function main() {
     );
     console.log('✓ Clipboard works in both directions through the VNC toolbar');
 
+    await page.evaluate((text) => window.nexaleap.copyText(text), `${CLIENT_CLIPBOARD} ✓`);
+    rfb.state.keys.length = 0;
+    await page.locator('.session-screen canvas').focus();
+    await page.keyboard.press('Control+v');
+    await waitForValue(() => rfb.state.keys.join(' '), (value) => value.includes('+ffeb +76 -76 -ffeb'), 3000, 'Ctrl+V to paste on the Mac');
+    assert.equal(rfb.state.clientClipboard, `${CLIENT_CLIPBOARD} ✓`);
+    console.log('✓ Ctrl+V sends newly copied text and pastes it on a Mac');
+
     await page.getByRole('button', { name: 'Show connection stats', exact: true }).click();
     const statsPanel = page.locator('.session-stats');
     await page.locator('.session-screen canvas').click();
@@ -442,12 +459,26 @@ async function main() {
 
     await page.screenshot({ path: path.join(projectRoot, 'test-results', 'smoke-connected.png') });
 
+    const setWidth = (width) =>
+      app.evaluate(({ BrowserWindow }, value) => {
+        const [window] = BrowserWindow.getAllWindows();
+        window.setSize(value, window.getSize()[1]);
+      }, width);
+    const fullWidth = await page.evaluate(() => window.outerWidth);
+    await setWidth(1024);
+    await page.waitForFunction(() => window.innerWidth <= 1024, null, { timeout: 5000 });
+    await page.screenshot({ path: path.join(projectRoot, 'test-results', 'smoke-narrow.png') });
+    assert.ok((await page.locator('.session-toolbar').boundingBox()).height < 70, 'The toolbar should stay on one row in the smallest window.');
+    await setWidth(fullWidth);
+    await page.waitForFunction((width) => window.outerWidth === width, fullWidth, { timeout: 5000 });
+    console.log('✓ The session toolbar fits the smallest window');
+
     rfb.state.keys.length = 0;
     for (const name of ['Apps', 'Mission Control', 'Show desktop']) {
       await page.getByRole('button', { name, exact: true }).click();
     }
     await waitForValue(() => rfb.state.keys.length, (value) => value >= 3, 3000, 'the Mac view buttons');
-    assert.deepEqual(rfb.state.keys, [[0x1008fd00, 1], [0x1008fd02, 1], [0x1008fd01, 1]]);
+    assert.deepEqual(rfb.state.keys, ['+1008fd00', '+1008fd02', '+1008fd01']);
     console.log('✓ Apps, Mission Control and Show desktop each reach the Mac once');
 
     const picture = page.locator('.session-screen canvas');
@@ -460,7 +491,7 @@ async function main() {
     await control.click();
     await page.keyboard.press('b');
     await waitForValue(() => rfb.state.keys.length, (value) => value >= 5, 3000, 'typing after taking control again');
-    assert.deepEqual(rfb.state.keys.slice(3), [[0x62, 1], [0x62, 0]]);
+    assert.deepEqual(rfb.state.keys.slice(3), ['+62', '-62']);
     assert.equal(rfb.state.clicks, clicksBefore);
     console.log('✓ Only watching holds back clicks and keys until control is taken again');
 

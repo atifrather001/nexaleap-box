@@ -20,6 +20,7 @@ import { shortAddress } from '../lib/format';
 import { requestFewerColours, usesFewerColours } from '../lib/fewerColours';
 import { showFallbackCursor } from '../lib/fallbackCursor';
 import { installFastZrle } from '../lib/fastZrle';
+import { MacClipboard } from '../lib/macClipboard';
 import { MacPointer } from '../lib/macPointer';
 import { installMacScroll } from '../lib/macScroll';
 import { installPointerSize } from '../lib/pointerSize';
@@ -111,6 +112,7 @@ export function VncSessionView({
   const rfbRef = useRef<RFB | null>(null);
   const statsRef = useRef<SessionStats | null>(null);
   const pointerRef = useRef<MacPointer | null>(null);
+  const macClipboardRef = useRef<MacClipboard | null>(null);
   const bridgeIdRef = useRef<string | null>(null);
   const generationRef = useRef(0);
   const fitRef = useRef(settings.fitRemoteToWindow);
@@ -185,6 +187,14 @@ export function VncSessionView({
         rfbRef.current = rfb;
         if (currentProfile.os === 'macos') installPointerSize(rfb, () => settingsRef.current.macPointerSize);
         pointerRef.current = MacPointer.install(rfb, currentProfile);
+        macClipboardRef.current =
+          currentProfile.os === 'macos'
+            ? MacClipboard.install(
+                rfb,
+                async () => (await call(window.nexaleap.readText())).text,
+                () => settingsRef.current.clipboardSync
+              )
+            : null;
         if (!usesFewerColours(currentProfile) || !requestFewerColours(rfb)) installFastZrle(rfb);
         const scale = fullResolution ? 1 : resolutionScale(currentProfile);
         const reduced = scale < 1 ? ReducedResolution.install(rfb, scale) : null;
@@ -206,6 +216,7 @@ export function VncSessionView({
           setAccessRequest(null);
           setVerificationRequest(null);
           setErrorMessage('');
+          void macClipboardRef.current?.sync();
           if (reduced) {
             reduced.request();
             awaitingResolution = true;
@@ -292,6 +303,7 @@ export function VncSessionView({
           if (!settingsRef.current.clipboardSync) return;
           const detail = (event as CustomEvent<{ text: string }>).detail;
           if (!detail?.text) return;
+          macClipboardRef.current?.received(detail.text);
           void window.nexaleap
             .copyText(detail.text)
             .then((result) => {
@@ -345,6 +357,19 @@ export function VncSessionView({
     return installMacScroll(screen, () => settingsRef.current.macScrollSpeed);
   }, [profile.os]);
 
+  useEffect(() => {
+    const screen = screenRef.current;
+    if (!screen || profile.os !== 'macos') return undefined;
+    const onFocus = (): void => void macClipboardRef.current?.sync();
+    const onKeyDown = (event: KeyboardEvent): void => macClipboardRef.current?.handleKeyDown(event);
+    window.addEventListener('focus', onFocus);
+    screen.addEventListener('keydown', onKeyDown, { capture: true });
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      screen.removeEventListener('keydown', onKeyDown, { capture: true });
+    };
+  }, [profile.os]);
+
   const goBack = (): void => callbacksRef.current.onBack();
 
   const toggleFit = (): void => {
@@ -377,8 +402,15 @@ export function VncSessionView({
         callbacksRef.current.onToast('info', 'Your Windows clipboard is empty.');
         return;
       }
-      rfb.clipboardPasteFrom(result.text);
-      callbacksRef.current.onToast('success', 'Clipboard sent. Paste it on the remote computer with ⌘V or Ctrl+V.');
+      const macClipboard = macClipboardRef.current;
+      if (macClipboard?.available) {
+        macClipboard.send(result.text);
+        const how = settingsRef.current.clipboardSync ? 'Press Ctrl+V to paste it.' : 'Choose Edit > Paste on the Mac.';
+        callbacksRef.current.onToast('success', `Clipboard sent to the Mac. ${how}`);
+      } else {
+        rfb.clipboardPasteFrom(result.text);
+        callbacksRef.current.onToast('success', 'Clipboard sent. Paste it on the remote computer with ⌘V or Ctrl+V.');
+      }
     } catch (error) {
       callbacksRef.current.onToast('error', messageFrom(error, 'Could not read the Windows clipboard.'));
     } finally {

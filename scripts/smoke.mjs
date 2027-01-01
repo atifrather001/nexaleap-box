@@ -56,6 +56,7 @@ function startRfbTestServer() {
   return new Promise((resolve, reject) => {
     const state = {
       clientClipboard: null,
+      keys: [],
       clicks: 0,
       scrollSteps: 0,
       encodings: [],
@@ -178,6 +179,7 @@ function startRfbTestServer() {
               } else if (state.updatesSent === 0) sendFrame();
             } else if (messageType === 4) {
               if (buffer.length < 8) return;
+              state.keys.push(`${buffer[1] ? '+' : '-'}${buffer.readUInt32BE(4).toString(16)}`);
               buffer = buffer.subarray(8);
             } else if (messageType === 5) {
               if (buffer.length < 6) return;
@@ -194,8 +196,17 @@ function startRfbTestServer() {
               if (buffer.length < 8) return;
               const length = buffer.readUInt32BE(4);
               if (buffer.length < 8 + length) return;
-              state.clientClipboard = buffer.subarray(8, 8 + length).toString('utf8');
+              // Like a Mac: standard clipboard text is ignored.
               buffer = buffer.subarray(8 + length);
+            } else if (messageType === 0x1f) {
+              if (buffer.length < 16) return;
+              const length = buffer.readUInt32BE(12);
+              if (buffer.length < 16 + length) return;
+              const item = zlib.inflateSync(buffer.subarray(16, 16 + length), { finishFlush: zlib.constants.Z_SYNC_FLUSH });
+              assert.equal(item.length, buffer.readUInt32BE(8));
+              const data = 8 + item.readUInt32BE(4) + 12;
+              state.clientClipboard = item.subarray(data, data + item.readUInt32BE(data - 4)).toString('utf8');
+              buffer = buffer.subarray(16 + length);
             } else if (messageType === 8) {
               if (buffer.length < 10) return;
               state.scale = buffer.readDoubleBE(2);
@@ -216,7 +227,7 @@ function startRfbTestServer() {
       };
 
       // RFB 3.8: the server sends its protocol version first.
-      socket.write(Buffer.from('RFB 003.008\n'));
+      socket.write(Buffer.from('RFB 003.889\n'));
       socket.on('data', (chunk) => {
         buffer = Buffer.concat([buffer, chunk]);
         consume();
@@ -424,6 +435,14 @@ async function main() {
       'the Windows clipboard to receive text from the remote computer'
     );
     console.log('✓ Clipboard works in both directions through the VNC toolbar');
+
+    await page.evaluate((text) => window.nexaleap.copyText(text), `${CLIENT_CLIPBOARD} ✓`);
+    rfb.state.keys.length = 0;
+    await page.locator('.session-screen canvas').focus();
+    await page.keyboard.press('Control+v');
+    await waitForValue(() => rfb.state.keys.join(' '), (value) => value.includes('+ffeb +76 -76 -ffeb'), 3000, 'Ctrl+V to paste on the Mac');
+    assert.equal(rfb.state.clientClipboard, `${CLIENT_CLIPBOARD} ✓`);
+    console.log('✓ Ctrl+V sends newly copied text and pastes it on a Mac');
 
     await page.getByRole('button', { name: 'Show connection stats', exact: true }).click();
     const statsPanel = page.locator('.session-stats');

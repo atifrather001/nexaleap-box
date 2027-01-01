@@ -59,6 +59,7 @@ declare module '@novnc/novnc' {
     scaleViewport: boolean;
     showDotCursor: boolean;
     viewOnly: boolean;
+    readonly clippingViewport: boolean;
     readonly capabilities: { power?: boolean; [key: string]: boolean | undefined };
     disconnect(): void;
     approveServer(): void;

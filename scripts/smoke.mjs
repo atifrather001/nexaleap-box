@@ -57,6 +57,7 @@ function startRfbTestServer() {
     const state = {
       clientClipboard: null,
       clicks: 0,
+      keys: [],
       scrollSteps: 0,
       encodings: [],
       lastClick: null,
@@ -178,6 +179,7 @@ function startRfbTestServer() {
               } else if (state.updatesSent === 0) sendFrame();
             } else if (messageType === 4) {
               if (buffer.length < 8) return;
+              state.keys.push([buffer.readUInt32BE(4), buffer[1]]);
               buffer = buffer.subarray(8);
             } else if (messageType === 5) {
               if (buffer.length < 6) return;
@@ -439,6 +441,61 @@ async function main() {
     console.log('✓ Connection stats show the delay, update rate and screen size');
 
     await page.screenshot({ path: path.join(projectRoot, 'test-results', 'smoke-connected.png') });
+
+    rfb.state.keys.length = 0;
+    for (const name of ['Apps', 'Mission Control', 'Show desktop']) {
+      await page.getByRole('button', { name, exact: true }).click();
+    }
+    await waitForValue(() => rfb.state.keys.length, (value) => value >= 3, 3000, 'the Mac view buttons');
+    assert.deepEqual(rfb.state.keys, [[0x1008fd00, 1], [0x1008fd02, 1], [0x1008fd01, 1]]);
+    console.log('✓ Apps, Mission Control and Show desktop each reach the Mac once');
+
+    const picture = page.locator('.session-screen canvas');
+    const control = page.getByRole('button', { name: 'Control the remote computer', exact: true });
+    await control.click();
+    const clicksBefore = rfb.state.clicks;
+    await picture.click();
+    await page.keyboard.press('a');
+    assert.ok(await page.getByRole('button', { name: 'Mission Control', exact: true }).isDisabled());
+    await control.click();
+    await page.keyboard.press('b');
+    await waitForValue(() => rfb.state.keys.length, (value) => value >= 5, 3000, 'typing after taking control again');
+    assert.deepEqual(rfb.state.keys.slice(3), [[0x62, 1], [0x62, 0]]);
+    assert.equal(rfb.state.clicks, clicksBefore);
+    console.log('✓ Only watching holds back clicks and keys until control is taken again');
+
+    // A click in the middle of the window must reach the same place at every zoom.
+    const clickMiddle = async () => {
+      const stage = await page.locator('.session-screen').boundingBox();
+      const before = rfb.state.clicks;
+      await page.mouse.click(stage.x + stage.width / 2, stage.y + stage.height / 2);
+      await waitForValue(() => rfb.state.clicks, (value) => value > before, 3000, 'a click while zoomed');
+      return rfb.state.lastClick;
+    };
+    const nearMiddle = ([x, y]) => Math.abs(x - WIDTH / 2) <= 3 && Math.abs(y - HEIGHT / 2) <= 3;
+    const shownWidth = async () => (await picture.boundingBox()).width;
+    await page.getByRole('button', { name: 'Actual size', exact: true }).click();
+    assert.equal(await shownWidth(), WIDTH);
+    for (let i = 0; i < 2; i += 1) await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
+    assert.equal(await shownWidth(), WIDTH * 0.75);
+    assert.ok(nearMiddle(await clickMiddle()), `Zoomed out, a click reached ${rfb.state.lastClick}.`);
+    for (let i = 0; i < 10; i += 1) await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+    const zoomIn = page.getByRole('button', { name: 'Zoom in', exact: true });
+    while (await zoomIn.isEnabled()) await zoomIn.click();
+    assert.ok(nearMiddle(await clickMiddle()), `Zoomed in, a click reached ${rfb.state.lastClick}.`);
+    await page.screenshot({ path: path.join(projectRoot, 'test-results', 'smoke-zoomed.png') });
+    // At 4x, dragging by 100 window pixels moves the picture by 25 remote ones.
+    const [xBefore] = rfb.state.lastClick;
+    const stageBox = await page.locator('.session-screen').boundingBox();
+    await page.mouse.move(stageBox.x + 400, stageBox.y + 300);
+    await page.mouse.down();
+    await page.mouse.move(stageBox.x + 300, stageBox.y + 300, { steps: 50 });
+    await page.mouse.up();
+    const [xAfter] = await clickMiddle();
+    assert.ok(Math.abs(xAfter - xBefore - 25) <= 1, `Dragging moved the picture by ${xAfter - xBefore}.`);
+    await page.getByRole('button', { name: 'Fit to window', exact: true }).click();
+    assert.ok(nearMiddle(await clickMiddle()));
+    console.log('✓ Zoom, actual size and fit keep the picture centred and clicks in place');
     await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
     await page.locator('.home').waitFor();
 

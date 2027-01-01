@@ -4,15 +4,18 @@ import {
   Activity,
   ArrowLeft,
   ClipboardPaste,
-  Expand,
+  Grip,
   KeyRound,
   LoaderCircle,
   Maximize2,
   Minimize2,
   RotateCw,
-  Shrink,
+  Scan,
   ShieldCheck,
-  TriangleAlert
+  SquareMousePointer,
+  TriangleAlert,
+  ZoomIn,
+  ZoomOut
 } from 'lucide-react';
 import type { AppSettings, ComputerProfile, StateSnapshot, VncQuality } from '@shared/types';
 import { call, messageFrom } from '../lib/api';
@@ -20,14 +23,18 @@ import { shortAddress } from '../lib/format';
 import { requestFewerColours, usesFewerColours } from '../lib/fewerColours';
 import { showFallbackCursor } from '../lib/fallbackCursor';
 import { installFastZrle } from '../lib/fastZrle';
+import { sendMacAction, type MacAction } from '../lib/macActions';
+import { MacClipboard } from '../lib/macClipboard';
 import { MacPointer } from '../lib/macPointer';
 import { installMacScroll } from '../lib/macScroll';
 import { installPointerSize } from '../lib/pointerSize';
 import { ReducedResolution, resolutionScale } from '../lib/reducedResolution';
 import { SessionStats } from '../lib/sessionStats';
+import { nextZoom, RemoteZoom, type Zoom } from '../lib/zoom';
 import type { ToastTone } from '../ui';
 import { Logo } from './Logo';
 import { Modal } from './Modal';
+import { ActualSizeIcon, DesktopIcon, MissionControlIcon } from './SessionIcons';
 import { SessionStatsPanel } from './SessionStatsPanel';
 import { VncCredentialsDialog, type VncCredentialValues } from './VncCredentialsDialog';
 
@@ -67,6 +74,16 @@ function applyQuality(rfb: RFB, quality: VncQuality): void {
   rfb.compressionLevel = levels.compression;
 }
 
+function applyZoom(rfb: RFB, remoteZoom: RemoteZoom | null, zoom: Zoom): void {
+  if (remoteZoom) {
+    remoteZoom.set(zoom);
+    return;
+  }
+  rfb.scaleViewport = zoom === 'fit';
+  rfb.clipViewport = zoom !== 'fit';
+  rfb.dragViewport = zoom !== 'fit';
+}
+
 async function fingerprintPublicKey(publicKey: Uint8Array | undefined): Promise<string> {
   if (!publicKey || publicKey.length === 0) return '';
   try {
@@ -101,7 +118,8 @@ export function VncSessionView({
   const [desktopName, setDesktopName] = useState('');
   const [accessRequest, setAccessRequest] = useState<AccessRequest | null>(null);
   const [verificationRequest, setVerificationRequest] = useState<VerificationRequest | null>(null);
-  const [fitToWindow, setFitToWindow] = useState(settings.fitRemoteToWindow);
+  const [zoom, setZoom] = useState<Zoom>(settings.fitRemoteToWindow ? 'fit' : 1);
+  const [observing, setObserving] = useState(profile.vnc.viewOnly);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [sendingClipboard, setSendingClipboard] = useState(false);
   const [resolutionReduced, setResolutionReduced] = useState<boolean | null>(null);
@@ -111,9 +129,12 @@ export function VncSessionView({
   const rfbRef = useRef<RFB | null>(null);
   const statsRef = useRef<SessionStats | null>(null);
   const pointerRef = useRef<MacPointer | null>(null);
+  const macClipboardRef = useRef<MacClipboard | null>(null);
   const bridgeIdRef = useRef<string | null>(null);
   const generationRef = useRef(0);
-  const fitRef = useRef(settings.fitRemoteToWindow);
+  const remoteZoomRef = useRef<RemoteZoom | null>(null);
+  const zoomRef = useRef(zoom);
+  const observingRef = useRef(observing);
   const mountedRef = useRef(true);
   const profileRef = useRef(profile);
   const settingsRef = useRef(settings);
@@ -185,20 +206,27 @@ export function VncSessionView({
         rfbRef.current = rfb;
         if (currentProfile.os === 'macos') installPointerSize(rfb, () => settingsRef.current.macPointerSize);
         pointerRef.current = MacPointer.install(rfb, currentProfile);
+        macClipboardRef.current =
+          currentProfile.os === 'macos'
+            ? MacClipboard.install(
+                rfb,
+                async () => (await call(window.nexaleap.readText())).text,
+                () => settingsRef.current.clipboardSync
+              )
+            : null;
         if (!usesFewerColours(currentProfile) || !requestFewerColours(rfb)) installFastZrle(rfb);
         const scale = fullResolution ? 1 : resolutionScale(currentProfile);
         const reduced = scale < 1 ? ReducedResolution.install(rfb, scale) : null;
         let awaitingResolution = false;
         statsRef.current = new SessionStats(rfb, channel);
         rfb.background = '#04070d';
-        rfb.viewOnly = currentProfile.vnc.viewOnly;
+        rfb.viewOnly = observingRef.current;
         rfb.resizeSession = false;
         rfb.focusOnClick = true;
         showFallbackCursor(rfb);
         applyQuality(rfb, currentProfile.vnc.quality);
-        rfb.scaleViewport = fitRef.current;
-        rfb.clipViewport = !fitRef.current;
-        rfb.dragViewport = !fitRef.current;
+        remoteZoomRef.current = RemoteZoom.install(rfb);
+        applyZoom(rfb, remoteZoomRef.current, zoomRef.current);
 
         rfb.addEventListener('connect', () => {
           if (rfbRef.current !== rfb) return;
@@ -206,6 +234,7 @@ export function VncSessionView({
           setAccessRequest(null);
           setVerificationRequest(null);
           setErrorMessage('');
+          void macClipboardRef.current?.sync();
           if (reduced) {
             reduced.request();
             awaitingResolution = true;
@@ -292,6 +321,7 @@ export function VncSessionView({
           if (!settingsRef.current.clipboardSync) return;
           const detail = (event as CustomEvent<{ text: string }>).detail;
           if (!detail?.text) return;
+          macClipboardRef.current?.received(detail.text);
           void window.nexaleap
             .copyText(detail.text)
             .then((result) => {
@@ -345,17 +375,50 @@ export function VncSessionView({
     return installMacScroll(screen, () => settingsRef.current.macScrollSpeed);
   }, [profile.os]);
 
+  useEffect(() => {
+    const screen = screenRef.current;
+    if (!screen || profile.os !== 'macos') return undefined;
+    const onFocus = (): void => void macClipboardRef.current?.sync();
+    const onKeyDown = (event: KeyboardEvent): void => macClipboardRef.current?.handleKeyDown(event);
+    window.addEventListener('focus', onFocus);
+    screen.addEventListener('keydown', onKeyDown, { capture: true });
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      screen.removeEventListener('keydown', onKeyDown, { capture: true });
+    };
+  }, [profile.os]);
+
   const goBack = (): void => callbacksRef.current.onBack();
 
-  const toggleFit = (): void => {
-    const next = !fitToWindow;
-    fitRef.current = next;
-    setFitToWindow(next);
+  const changeZoom = (next: Zoom | null): void => {
+    const rfb = rfbRef.current;
+    if (next === null || !rfb) return;
+    zoomRef.current = next;
+    setZoom(next);
+    applyZoom(rfb, remoteZoomRef.current, next);
+    rfb.focus();
+  };
+
+  const stepZoom = (direction: 'in' | 'out'): void => changeZoom(nextZoom(remoteZoomRef.current?.scale ?? 1, direction));
+
+  const toggleObserve = (): void => {
+    const next = !observing;
+    observingRef.current = next;
+    setObserving(next);
     const rfb = rfbRef.current;
     if (!rfb) return;
-    rfb.scaleViewport = next;
-    rfb.clipViewport = !next;
-    rfb.dragViewport = !next;
+    rfb.viewOnly = next;
+    if (next) return;
+    void macClipboardRef.current?.sync();
+    rfb.focus();
+  };
+
+  const openOnMac = (action: MacAction): void => {
+    const rfb = rfbRef.current;
+    if (!rfb) return;
+    sendMacAction(rfb, action);
+    // Otherwise the next key press would go to the button instead of the Mac.
+    rfb.focus();
   };
 
   const toggleFullscreen = async (): Promise<void> => {
@@ -377,8 +440,15 @@ export function VncSessionView({
         callbacksRef.current.onToast('info', 'Your Windows clipboard is empty.');
         return;
       }
-      rfb.clipboardPasteFrom(result.text);
-      callbacksRef.current.onToast('success', 'Clipboard sent. Paste it on the remote computer with ⌘V or Ctrl+V.');
+      const macClipboard = macClipboardRef.current;
+      if (macClipboard?.available) {
+        macClipboard.send(result.text);
+        const how = settingsRef.current.clipboardSync ? 'Press Ctrl+V to paste it.' : 'Choose Edit > Paste on the Mac.';
+        callbacksRef.current.onToast('success', `Clipboard sent to the Mac. ${how}`);
+      } else {
+        rfb.clipboardPasteFrom(result.text);
+        callbacksRef.current.onToast('success', 'Clipboard sent. Paste it on the remote computer with ⌘V or Ctrl+V.');
+      }
     } catch (error) {
       callbacksRef.current.onToast('error', messageFrom(error, 'Could not read the Windows clipboard.'));
     } finally {
@@ -446,6 +516,7 @@ export function VncSessionView({
   };
 
   const statusLabel = STATUS_LABELS[status];
+  const connected = status === 'connected';
 
   return (
     <div className="session-root">
@@ -468,13 +539,40 @@ export function VncSessionView({
           <span className="session-status-dot" aria-hidden="true" />
           {statusLabel}
         </span>
-        {profile.vnc.viewOnly ? <span className="status-badge session-view-only">View only</span> : null}
+        {observing ? <span className="status-badge session-view-only">View only</span> : null}
+        <div className="session-toolbar-spacer" />
+        <div className="session-tool-group">
+          <button
+            type="button"
+            className={`icon-button session-tool-button ${observing ? '' : 'is-active'}`}
+            aria-label="Control the remote computer"
+            aria-pressed={!observing}
+            title={observing ? 'Only watching. Click to control the remote computer' : 'In control. Click to only watch'}
+            onClick={toggleObserve}
+          >
+            <SquareMousePointer size={18} />
+          </button>
+        </div>
+        {profile.os === 'macos' ? (
+          <div className="session-tool-group">
+            <button type="button" className="icon-button session-tool-button" aria-label="Apps" title="Apps" disabled={!connected || observing} onClick={() => openOnMac('apps')}>
+              <Grip size={18} />
+            </button>
+            <button type="button" className="icon-button session-tool-button" aria-label="Mission Control" title="Mission Control" disabled={!connected || observing} onClick={() => openOnMac('missionControl')}>
+              <MissionControlIcon />
+            </button>
+            <button type="button" className="icon-button session-tool-button" aria-label="Show desktop" title="Show desktop" disabled={!connected || observing} onClick={() => openOnMac('desktop')}>
+              <DesktopIcon />
+            </button>
+          </div>
+        ) : null}
         <div className="session-toolbar-spacer" />
         <button
           type="button"
           className="btn btn-secondary btn-sm session-toolbar-action"
           onClick={() => void sendClipboard()}
-          disabled={status !== 'connected' || sendingClipboard}
+          disabled={!connected || observing || sendingClipboard}
+          aria-label="Send clipboard"
           title="Send the Windows clipboard to the remote computer"
         >
           {sendingClipboard ? <LoaderCircle size={15} className="spin" /> : <ClipboardPaste size={15} />}
@@ -490,16 +588,20 @@ export function VncSessionView({
         >
           <Activity size={18} />
         </button>
-        <button
-          type="button"
-          className={`icon-button session-tool-button ${fitToWindow ? 'is-active' : ''}`}
-          aria-label={fitToWindow ? 'Switch to actual size' : 'Fit remote screen to window'}
-          aria-pressed={fitToWindow}
-          title={fitToWindow ? 'Fit to window (on) — click for actual size' : 'Actual size — click to fit to window'}
-          onClick={toggleFit}
-        >
-          {fitToWindow ? <Shrink size={18} /> : <Expand size={18} />}
-        </button>
+        <div className="session-tool-group">
+          <button type="button" className="icon-button session-tool-button" aria-label="Zoom out" title="Zoom out" disabled={!connected || (zoom !== 'fit' && nextZoom(zoom, 'out') === null)} onClick={() => stepZoom('out')}>
+            <ZoomOut size={18} />
+          </button>
+          <button type="button" className={`icon-button session-tool-button ${zoom === 1 ? 'is-active' : ''}`} aria-label="Actual size" aria-pressed={zoom === 1} title="Actual size" disabled={!connected} onClick={() => changeZoom(1)}>
+            <ActualSizeIcon />
+          </button>
+          <button type="button" className="icon-button session-tool-button" aria-label="Zoom in" title="Zoom in" disabled={!connected || (zoom !== 'fit' && nextZoom(zoom, 'in') === null)} onClick={() => stepZoom('in')}>
+            <ZoomIn size={18} />
+          </button>
+          <button type="button" className={`icon-button session-tool-button ${zoom === 'fit' ? 'is-active' : ''}`} aria-label="Fit to window" aria-pressed={zoom === 'fit'} title="Fit to window" disabled={!connected} onClick={() => changeZoom('fit')}>
+            <Scan size={18} />
+          </button>
+        </div>
         <button
           type="button"
           className={`icon-button session-tool-button ${isFullscreen ? 'is-active' : ''}`}
